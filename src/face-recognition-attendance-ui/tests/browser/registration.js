@@ -109,7 +109,7 @@ test('switching to another student clears the previous student video', async ui 
   assert(!ui.submit.disabled, 'Uploading a new clip must enable the new student');
 });
 
-test('an API rejection releases the button and preserves the video for retry', async ui => {
+test('an invalid-video rejection releases the button and preserves the video for retry', async ui => {
   const original = api.registerFace;
   let rejectRequest;
   api.registerFace = (id, file) => {
@@ -122,12 +122,32 @@ test('an API rejection releases the button and preserves the video for retry', a
     const request = ui.submit.onclick();
     assert(ui.submit.disabled && ui.select.disabled, 'The form must lock during submission');
     assert(!ui.page.canLeave(), 'Navigation must wait for the request');
-    rejectRequest(new ApiError('Test rejection', 422, { status: 'FAKE', bpm: 69.4, snr_db: 0.1 }));
+    rejectRequest(new ApiError('Test rejection', 422, 'Exactly one continuous face is required'));
     await request;
     assert(!ui.submit.disabled && !ui.select.disabled, 'A rejected request must unlock retry');
     assert(ui.page.canLeave(), 'Navigation must unlock after rejection');
     assert(ui.find('#registration-result').textContent.includes('Test rejection'), 'The rejection must remain visible');
   } finally { api.registerFace = original; }
+});
+
+test('registration success shows the saved face without liveness or pulse metrics', async ui => {
+  const originals = { ...api };
+  Object.assign(api, {
+    registerFace: async () => ({ embedding_id: 17, student_id: 'TEST-A', liveness: { status: 'NOT_CHECKED', bpm: null, snr_db: null } }),
+    students: async () => students.map(row => ({ ...row, face_registered: row.student_id === 'TEST-A' })),
+    courses: async () => [], enrollments: async () => [], sessions: async () => [], config: async () => ({}),
+  });
+  try {
+    ui.choose('TEST-A');
+    ui.upload();
+    await ui.submit.onclick();
+    const result = ui.find('#registration-result');
+    assert(!result.hidden && result.textContent.includes('Đã lưu mẫu khuôn mặt'), 'Successful save must be visible');
+    assert(result.textContent.includes('TEST-A') && result.textContent.includes('#17'), 'Show saved student and sample');
+    assert(!/BPM|SNR|liveness|chưa khớp/i.test(result.textContent), 'Do not display unmeasured pulse metrics or a liveness decision');
+    assert(ui.submit.textContent === 'Lưu khuôn mặt', 'Button must describe registration without liveness');
+    assert(ui.submit.disabled, 'Saved video must be cleared to avoid accidental resubmission');
+  } finally { Object.assign(api, originals); }
 });
 
 test('recording before choosing a student enables submission after selection', async ui => {

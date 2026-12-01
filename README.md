@@ -15,7 +15,8 @@ src/
   video_api.py             # Đăng ký mặt và nhận diện từ video
   core/
     face_pipeline.py       # YOLOv5-Face ONNX → ROI → ArcFace ONNX
-    rppg_liveness.py       # POS, Butterworth, Welch, trạng thái rPPG
+    pos.py                 # Algorithm 1 POS: chuẩn hóa, chiếu, tuning, overlap-add
+    rppg_liveness.py       # ROI và quy tắc chất lượng của ứng dụng, tách khỏi POS
   test_backend.py
   test_ui.py               # Kiểm thử tích hợp UI/API và luồng PostgreSQL
   face-recognition-attendance-ui/
@@ -72,8 +73,9 @@ docker compose up -d db
 1. **Sinh viên**: tạo hồ sơ sinh viên, tìm kiếm và xem trạng thái đăng ký khuôn mặt.
 2. **Học phần & buổi học**: tạo học phần, thêm sinh viên vào học phần, tạo lịch học.
 3. **Đăng ký khuôn mặt**: chọn sinh viên đã tạo, quay video 8 giây hoặc tải video phù hợp,
-   gửi lên backend để kiểm tra liveness và lưu embedding. Lỗi liveness không được báo thành công.
-4. **Điểm danh**: chọn buổi, bấm **Mở điểm danh**, quay/tải video và bấm **Nhận diện & điểm danh**.
+   gửi lên backend để kiểm tra video, phát hiện khuôn mặt và lưu embedding ArcFace.
+   Đăng ký không chạy rPPG/liveness và không đo BPM/SNR.
+4. **Điểm danh**: chọn buổi, bấm **Mở điểm danh**, bật camera để quay trực tiếp và bấm **Nhận diện & điểm danh**. Màn hình này không cho chọn video có sẵn.
    Bảng kết quả tự tải lại mỗi 10 giây khi màn hình đang mở; bấm **Đóng buổi học** khi kết thúc.
 5. **Báo cáo**: chọn học phần/buổi, lọc trạng thái và xuất CSV có hỗ trợ tiếng Việt.
    Chỉ đánh dấu vắng khi buổi đã đóng; buổi chưa đóng hiển thị **Chưa điểm danh**.
@@ -117,9 +119,45 @@ bbox thay đổi mạnh. Theo dõi bằng IoU là cơ chế đơn giản, chưa 
 Webcam mở trên trình duyệt; server chỉ xử lý clip gửi lên. UI tắt camera sau khi quay
 và khi chuyển màn hình; không ghi âm.
 
-rPPG dùng cửa sổ 120 frames, cập nhật mỗi 15 frames; POS theo công thức trong hình,
-lọc Butterworth bậc 3 ở 0.75–2.5 Hz, Welch SNR quanh đỉnh và họa âm ±0.15 Hz.
-Ngưỡng mặc định SNR ≥ 0.5 dB, độ lệch chuẩn BPM ≤ 10 qua 3 cửa sổ đạt chất lượng.
+Phần trích tín hiệu trong `src/core/pos.py` triển khai **Algorithm 1, trang 7** của
+Wang et al., *Algorithmic Principles of Remote-PPG*,
+[DOI 10.1109/TBME.2016.2609282](https://doi.org/10.1109/TBME.2016.2609282).
+Đã đối chiếu trực tiếp bản PDF người dùng cung cấp, không lấy các bước hậu xử lý của toolbox
+làm thuật toán gốc. Ánh xạ từng bước như sau:
+
+| Bước trong Algorithm 1 | Triển khai |
+| --- | --- |
+| 1: Khởi tạo `H` | Mảng 0 có N phần tử |
+| 3: Spatial averaging | Trung bình từng pixel RGB trong vùng da được chọn, trước khi gọi `pos_signal` |
+| 4: Cửa sổ `m → n` | Trượt đúng 1 khung; xử lý cả cửa sổ đầu và cuối đủ độ dài |
+| 5: Temporal normalization | Chia mỗi kênh cho trung bình thời gian của kênh đó trong cửa sổ |
+| 6: Projection | Ma trận `[[0, 1, -1], [-2, 1, 1]]` trên thứ tự RGB |
+| 7: Tuning | `h = S1 + std(S1)/std(S2) * S2` |
+| 8: Overlap-add | Cộng `h - mean(h)` vào `H[m:n]`, không chia số lần chồng |
+
+Theo mục V.C, trang 9, cửa sổ POS dài **1,6 giây**: 32 khung ở 20 FPS; hệ thống
+30 FPS dùng **48 khung**. Với FPS lẻ, chuyển sang số khung nguyên bằng cách làm tròn lên.
+POS không dùng band-pass, detrending, làm trơn hay chuẩn hóa biên độ đầu ra; đây là chủ ý
+của mục IV.B. Nếu trung bình kênh hoặc `std(S2)` bằng 0, công thức không xác định:
+hàm báo `POSUndefinedError`, không tự thay mẫu số bằng epsilon hay tạo tín hiệu thay thế.
+
+**Ranh giới với ứng dụng:** Algorithm 1 chỉ trả tín hiệu `H`, không định nghĩa SNR,
+BPM hay `REAL/FAKE`. Các quy tắc cũ sau đây vẫn thuộc `PulseGate`, không được coi là
+thông số paper: cửa sổ đánh giá 120 khung, chu kỳ đánh giá 15 khung, Welch với FFT ít nhất
+2048 điểm, SNR ước lượng quanh đỉnh và họa âm ±0,15 Hz, ngưỡng SNR ≥ 0,5 dB,
+ngưỡng năng lượng `1e-12`, độ lệch chuẩn BPM ≤ 10 qua 3 lần đánh giá đạt chất lượng,
+và reset khi khoảng cách timestamp lệch quá nửa chu kỳ khung hình. Mỗi lần đánh giá
+trích POS trên toàn bộ chuỗi RGB liên tục đã nhận rồi lấy 120 mẫu cuối của `H`; cửa sổ
+đánh giá này không phải độ dài cửa sổ POS và không bỏ phần overlap từ đầu chuỗi.
+Miền tìm đỉnh BPM của ứng dụng là **40–240 BPM** (2/3–4 Hz), lấy theo miền nhịp mạch
+được thảo luận ở mục V.C; đây là miền tìm kiếm phổ, không phải bộ lọc trong POS.
+Khi POS không xác định, ứng dụng từ chối chất lượng với `reason=POS_UNDEFINED`,
+`bpm=null`, `snr_db=null` thay vì hiển thị chỉ số suy đoán.
+
+SNR trong mục V.B của paper dùng **PPG/ECG tham chiếu** để xác định vị trí hai họa âm.
+Hệ thống không có tín hiệu tham chiếu đó: `snr_db` hiện tại là ước lượng của ứng dụng,
+không phải SNR đánh giá giống hệt paper. Vùng trán/hai má hiện có cũng là lựa chọn ROI của
+ứng dụng, chưa phải bước chọn pixel da bằng OC-SVM trong thí nghiệm của paper.
 Vì cần 3 cửa sổ nên nên gửi clip 5–10 giây. Luồng điểm danh kiểm tra video và phát hiện
 khuôn mặt, trích embedding ArcFace rồi so khớp trước. Chỉ khi khớp sinh viên thuộc học phần
 mới tính rPPG/SNR từ các mẫu RGB của cùng video và ghi điểm danh nếu kết quả cuối là `REAL`.
@@ -128,9 +166,14 @@ Không khớp trả `UNKNOWN`, với `liveness.status=NOT_CHECKED` và BPM/SNR l
 Log điểm danh theo thứ tự `MATCH` → `CHECK_LIVENESS` → `LIVENESS` → `RESULT`;
 không khớp có `SKIP_LIVENESS` và không chạy PulseGate. Các mẫu RGB chỉ giữ trong bộ nhớ
 của yêu cầu; không cần giải mã hay chạy YOLO hai lần trên cùng video.
-Đăng ký khuôn mặt vẫn kiểm tra rPPG trước khi trích và lưu embedding.
+Đăng ký khuôn mặt chỉ kiểm tra video và khuôn mặt rồi trích/lưu embedding ArcFace;
+không lấy mẫu RGB và không chạy POS/PulseGate. Phản hồi có `liveness.status=NOT_CHECKED`,
+`bpm=null`, `snr_db=null`; mẫu mới lưu các cột BPM/SNR là NULL.
+Các yêu cầu video 640×480, khoảng 30 FPS, tối đa 10 giây/300 khung và 20 MB vẫn áp dụng;
+phải đọc được ít nhất một khung và có đúng một khuôn mặt liên tục.
 `FAKE` ở đây chỉ là không đạt chất lượng tín hiệu mạch.
-Đây là triển khai POS tối giản theo mô tả, chưa tích hợp trực tiếp rPPG-Toolbox/PhysNet.
+Chỉ lõi POS ở trên được đối chiếu Algorithm 1; toàn bộ hệ thống không phải bản tái lập
+thí nghiệm của paper và chưa tích hợp trực tiếp rPPG-Toolbox/PhysNet.
 Tín hiệu mạch trong video phát lại có thể vượt qua kiểm tra; chưa được kiểm định chống giả mạo.
 Chưa đo tốc độ, độ chính xác hoặc các mức tiết kiệm CPU nêu trong hình.
 
@@ -140,7 +183,7 @@ Chưa đo tốc độ, độ chính xác hoặc các mức tiết kiệm CPU nê
 2. `POST /courses`: tạo học phần (`course_id`, `course_name`, tùy chọn `lecturer`).
 3. `POST /enrollments`: thêm sinh viên vào học phần (`student_id`, `course_id`).
 4. `POST /sessions`: tạo buổi học (`course_id`, `session_date`, `start_time`, `end_time`, tùy chọn `room`).
-5. `POST /students/{student_id}/face`: multipart field `video`, đăng ký vector sau khi gate đạt REAL.
+5. `POST /students/{student_id}/face`: multipart field `video`, đăng ký vector sau khi video/khuôn mặt hợp lệ; bỏ qua rPPG/liveness.
 6. `PATCH /sessions/{session_id}/status`: JSON `{"status":"OPEN"}` để mở điểm danh.
 7. `POST /sessions/{session_id}/recognize`: multipart field `video`, nhận diện và ghi điểm danh.
 8. `GET /sessions/{session_id}/attendance`: xem kết quả; đổi status `CLOSED` khi kết thúc.
@@ -177,7 +220,7 @@ học phần hiện tại, chưa có snapshot sĩ số theo thời điểm buổ
 
 ```powershell
 .venv\Scripts\python.exe -m pip install -r requirements-dev.txt
-.venv\Scripts\python.exe -m unittest src.test_backend src.test_ui -v
+.venv\Scripts\python.exe -m unittest src.test_pos src.test_backend src.test_ui -v
 node --test src/face-recognition-attendance-ui/tests/*.test.js
 ```
 

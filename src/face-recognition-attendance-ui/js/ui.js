@@ -75,5 +75,5 @@ export function livenessResult(result) {
   const number = value => value == null || !Number.isFinite(Number(value)) ? '—' : Number(value).toFixed(1);
   return `${title}
     <dl class="metrics"><div><dt>Nhịp mạch ước lượng</dt><dd>${number(live.bpm)} BPM</dd></div>
-    <div><dt>Chất lượng tín hiệu</dt><dd>${number(live.snr_db)} dB</dd></div></dl>`;
+    <div><dt>SNR ước lượng</dt><dd>${number(live.snr_db)} dB</dd></div></dl>`;
 }

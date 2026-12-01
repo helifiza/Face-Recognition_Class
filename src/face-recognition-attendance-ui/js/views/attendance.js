@@ -1,6 +1,6 @@
 import { api } from '../api.js';
 import { state, refreshData } from '../state.js';
-import { VideoInput } from '../camera.js';
+import { VideoInput } from '../camera.js?v=camera-only-1';
 import { SessionRecords } from '../session-records.js';
 import { header, badge, fillSelect, toast, emptyRow, attendanceTable, livenessResult } from '../ui.js';
 import { escapeHtml as esc, sessionLabel } from '../utils.js';
@@ -8,7 +8,7 @@ import { escapeHtml as esc, sessionLabel } from '../utils.js';
 export function attendance(root, navigate, options = {}) {
   let saving = false;
   let targetSession = options.sessionId;
-  root.innerHTML = header('Điểm danh', 'Mở buổi học và gửi video để nhận diện từng sinh viên.',
+  root.innerHTML = header('Điểm danh', 'Mở buổi học và quay trực tiếp bằng camera để nhận diện từng sinh viên.',
     '<button type="button" id="manage-sessions" class="btn-outline">Quản lý buổi học</button>') + `
     <section class="card"><div class="session-toolbar">
       <label>Buổi học<select id="attendance-session"></select></label><div id="session-status"></div>
@@ -20,7 +20,7 @@ export function attendance(root, navigate, options = {}) {
         <button type="button" id="recognize-btn" class="btn-primary full-width" disabled>Nhận diện & điểm danh</button>
       </section>
       <section class="card" aria-live="polite"><h2>Kết quả nhận diện</h2><div id="recognition-result" class="result-card">
-        <p class="muted">Chọn buổi đang mở, quay hoặc tải video, sau đó nhấn nhận diện.</p></div>
+        <p class="muted">Chọn buổi đang mở, bật camera và quay video trực tiếp, sau đó nhấn nhận diện.</p></div>
         <p class="notice">Sinh viên cần đăng ký khuôn mặt và thuộc học phần. Mỗi sinh viên chỉ được ghi điểm danh một lần trong mỗi buổi.</p>
       </section>
     </div>
@@ -32,7 +32,7 @@ export function attendance(root, navigate, options = {}) {
   const select = root.querySelector('#attendance-session');
   const submit = root.querySelector('#recognize-btn');
   const result = root.querySelector('#recognition-result');
-  const camera = new VideoInput(root.querySelector('#attendance-camera'), () => updateControls(), state.config?.record_seconds || 8);
+  const camera = new VideoInput(root.querySelector('#attendance-camera'), () => updateControls(), state.config?.record_seconds || 8, { allowUpload: false });
   const feed = new SessionRecords(renderRecords, true);
   const currentSession = () => state.sessions.find(row => String(row.session_id) === select.value);
 

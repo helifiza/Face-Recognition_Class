@@ -3,8 +3,8 @@ import { toast, applyTheme } from './js/ui.js';
 import { dashboard } from './js/views/dashboard.js';
 import { students } from './js/views/students.js';
 import { courses } from './js/views/courses.js';
-import { registration } from './js/views/registration.js';
-import { attendance } from './js/views/attendance.js';
+import { registration } from './js/views/registration.js?v=camera-only-1';
+import { attendance } from './js/views/attendance.js?v=camera-only-1';
 import { reports } from './js/views/reports.js';
 import { settings } from './js/views/settings.js';
 

@@ -1,14 +1,14 @@
 import { api } from '../api.js';
 import { state, refreshData } from '../state.js';
-import { VideoInput } from '../camera.js';
-import { header, fillSelect, toast, livenessResult } from '../ui.js';
+import { VideoInput } from '../camera.js?v=camera-only-1';
+import { header, fillSelect, toast } from '../ui.js';
 import { escapeHtml as esc } from '../utils.js';
 
 export function registration(root, navigate, options = {}) {
   let saving = false;
   let targetStudent = options.studentId;
   let selectedStudentId = '';
-  root.innerHTML = header('Đăng ký khuôn mặt', 'Chọn sinh viên, quay video và lưu mẫu khuôn mặt sau khi kiểm tra liveness.') + `
+  root.innerHTML = header('Đăng ký khuôn mặt', 'Chọn sinh viên, quay hoặc tải video để lưu mẫu khuôn mặt. Không yêu cầu kiểm tra tín hiệu mạch khi đăng ký.') + `
     <div class="two-columns">
       <section class="card"><h2>Thông tin sinh viên</h2><label>Sinh viên<select id="registration-student" required></select></label>
         <div id="registration-profile" class="profile-summary muted"></div>
@@ -16,7 +16,7 @@ export function registration(root, navigate, options = {}) {
         <p class="notice">Mỗi lần đăng ký thành công sẽ lưu thêm một mẫu khuôn mặt cho sinh viên đã chọn.</p>
       </section>
       <section class="card"><h2>Video đăng ký</h2><div id="registration-camera"></div>
-        <button type="button" id="register-face" class="btn-primary full-width" aria-describedby="registration-hint" disabled>Kiểm tra & lưu khuôn mặt</button>
+        <button type="button" id="register-face" class="btn-primary full-width" aria-describedby="registration-hint" disabled>Lưu khuôn mặt</button>
         <p id="registration-hint" class="muted small" role="status" aria-live="polite"></p>
       </section>
     </div>
@@ -37,9 +37,9 @@ export function registration(root, navigate, options = {}) {
     submit.disabled = Boolean(saving || !student || !camera.file || camera.recording);
     hint.textContent = saving ? 'Đang kiểm tra video. Vui lòng đợi kết quả.'
       : !student ? 'Chọn sinh viên đang hoạt động để đăng ký khuôn mặt.'
-        : camera.recording ? 'Đang quay video. Nút kiểm tra sẽ bật khi quay xong.'
+        : camera.recording ? 'Đang quay video. Nút lưu sẽ bật khi quay xong.'
           : !camera.file ? 'Chưa có video để gửi. Bấm “Quay video” sau khi bật camera hoặc tải video có sẵn.'
-            : `Video đã sẵn sàng. Bấm kiểm tra để đăng ký cho ${student.full_name} (${student.student_id}).`;
+            : `Video đã sẵn sàng. Bấm lưu để đăng ký cho ${student.full_name} (${student.student_id}).`;
   }
   function profile() {
     const student = selectedStudent();
@@ -65,25 +65,24 @@ export function registration(root, navigate, options = {}) {
     select.disabled = true;
     camera.setBusy(true);
     updateSubmit();
-    submit.textContent = 'Đang kiểm tra liveness & lưu…';
+    submit.textContent = 'Đang lưu khuôn mặt…';
     result.hidden = false;
     result.textContent = 'Đang gửi video và phân tích khuôn mặt. Quá trình này có thể mất vài phút trên CPU.';
     try {
       const response = await api.registerFace(id, file);
       camera.clear();
-      result.innerHTML = `<h2>Đã lưu mẫu khuôn mặt</h2><p>Sinh viên: ${esc(id)} · Mẫu #${esc(response.embedding_id)}</p>${livenessResult(response)}`;
+      result.innerHTML = `<h2>Đã lưu mẫu khuôn mặt</h2><p>Sinh viên: ${esc(id)} · Mẫu #${esc(response.embedding_id)}</p>`;
       result.hidden = false;
       toast('Đăng ký khuôn mặt thành công.');
       await refreshData();
     } catch (error) {
-      result.innerHTML = `<h2>Chưa lưu được khuôn mặt</h2><p class="error-text">${esc(error.message)}</p>`
-        + (error.detail?.status ? livenessResult({ liveness: error.detail }) : '');
+      result.innerHTML = `<h2>Chưa lưu được khuôn mặt</h2><p class="error-text">${esc(error.message)}</p>`;
       result.hidden = false;
     } finally {
       saving = false;
       select.disabled = false;
       camera.setBusy(false);
-      submit.textContent = 'Kiểm tra & lưu khuôn mặt';
+      submit.textContent = 'Lưu khuôn mặt';
       updateSubmit();
     }
   };

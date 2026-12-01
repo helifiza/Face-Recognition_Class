@@ -25,12 +25,18 @@ class PortalTests(unittest.TestCase):
         response = self.client.get('/ui/')
         self.assertEqual(response.status_code, 200)
         self.assertIn('type="module"', response.text)
+        self.assertEqual(response.headers['cache-control'], 'no-cache, must-revalidate')
         directory = Path(__file__).parent / 'face-recognition-attendance-ui'
         for path in [directory / 'app.js', *directory.glob('js/**/*.js'), *directory.glob('css/*.css')]:
             with self.subTest(path=path.name):
                 response = self.client.get('/ui/' + path.relative_to(directory).as_posix())
                 self.assertEqual(response.status_code, 200)
                 self.assertIn('javascript' if path.suffix == '.js' else 'text/css', response.headers['content-type'])
+                self.assertEqual(response.headers['cache-control'], 'no-cache, must-revalidate')
+                cached = self.client.get('/ui/' + path.relative_to(directory).as_posix(),
+                                         headers={'If-None-Match': response.headers['etag']})
+                self.assertEqual(cached.status_code, 304)
+                self.assertEqual(cached.headers['cache-control'], 'no-cache, must-revalidate')
         self.assertEqual(self.client.get('/docs').status_code, 200)
 
     def test_public_config_does_not_expose_database_credentials(self):
@@ -65,6 +71,32 @@ class PortalTests(unittest.TestCase):
         self.assertEqual(self.client.patch('/students/missing', json={'status': 'INACTIVE'}).status_code, 404)
         self.assertEqual(self.client.delete('/students/missing').status_code, 404)
 
+    @patch('src.video_api.add_embedding')
+    @patch('src.video_api.get_conn')
+    @patch('src.video_api.get_pipeline')
+    def test_registration_saves_without_pulse_measurements(self, pipeline, connection, save):
+        connection.return_value.__enter__.return_value.execute.return_value.fetchone.return_value = {'exists': 1}
+        quality = {'status': 'NOT_CHECKED', 'bpm': None, 'snr_db': None}
+        vector = np.ones(512)
+        pipeline.return_value.process_video.return_value = (quality, vector)
+        save.return_value = {'embedding_id': 17, 'student_id': 'test'}
+        response = self.client.post('/students/test/face', files={'video': ('face.webm', b'fixture', 'video/webm')})
+        self.assertEqual(response.status_code, 201, response.text)
+        self.assertEqual(response.json()['liveness'], quality)
+        save.assert_called_once_with('test', vector)  # BPM/SNR use NULL defaults.
+        pipeline.return_value.process_video.assert_called_once()
+        pipeline.return_value.prepare_recognition.assert_not_called()
+
+    @patch('src.video_api.add_embedding')
+    @patch('src.video_api.get_conn')
+    @patch('src.video_api.get_pipeline')
+    def test_invalid_face_video_still_fails_registration(self, pipeline, connection, save):
+        connection.return_value.__enter__.return_value.execute.return_value.fetchone.return_value = {'exists': 1}
+        pipeline.return_value.process_video.side_effect = ValueError('Exactly one continuous face is required')
+        response = self.client.post('/students/test/face', files={'video': ('face.webm', b'fixture', 'video/webm')})
+        self.assertEqual(response.status_code, 422, response.text)
+        save.assert_not_called()
+
     @patch('src.video_api.get_pipeline')
     def test_browser_webm_upload_is_passed_to_pipeline_and_cleaned_up(self, pipeline):
         from .video_api import analyze
@@ -76,7 +108,7 @@ class PortalTests(unittest.TestCase):
             observed.append(path)
             self.assertEqual(path.suffix, '.webm')
             self.assertEqual(path.read_bytes(), b'webm-content')
-            return {'status': 'COLLECTING'}, None
+            return {'status': 'NOT_CHECKED'}, None
 
         for recognition_first in (False, True):
             with self.subTest(recognition_first=recognition_first):
@@ -84,7 +116,7 @@ class PortalTests(unittest.TestCase):
                 method = pipeline.return_value.prepare_recognition if recognition_first else pipeline.return_value.process_video
                 method.side_effect = process
                 upload = UploadFile(filename='capture.webm', file=BytesIO(b'webm-content'))
-                self.assertEqual(analyze(upload, recognition_first=recognition_first)[0]['status'], 'COLLECTING')
+                self.assertEqual(analyze(upload, recognition_first=recognition_first)[0]['status'], 'NOT_CHECKED')
                 self.assertFalse(observed[-1].exists())
                 self.assertTrue(upload.file.closed)
                 method.assert_called_once()
@@ -106,6 +138,35 @@ class BrowserVideoTests(unittest.TestCase):
         capture.get.side_effect = [1000.0] + [time * 1000 for time in timestamps]
         return pipeline, capture
 
+    def test_registration_embeds_even_short_flat_video_without_rgb_or_pulse(self):
+        for frames in (30, 180):
+            with self.subTest(frames=frames):
+                pipeline, capture = self.pipeline([index / 30 for index in range(frames)])
+                vector = np.ones(512)
+                pipeline.embed.return_value = vector
+                with patch('src.core.face_pipeline.cv2.VideoCapture', return_value=capture), \
+                        patch('src.core.face_pipeline.PulseGate') as gate, \
+                        patch('src.core.face_pipeline.skin_rgb') as rgb:
+                    quality, actual = pipeline.process_video('browser.webm')
+                self.assertEqual(quality, {'status': 'NOT_CHECKED', 'bpm': None, 'snr_db': None})
+                self.assertIs(actual, vector)
+                pipeline.embed.assert_called_once()
+                gate.assert_not_called()
+                rgb.assert_not_called()
+                capture.release.assert_called_once()
+
+    def test_registration_still_requires_one_continuous_face(self):
+        face = (np.array([100, 100, 250, 300]), np.zeros((5, 2)))
+        for faces in ([], [face, face]):
+            with self.subTest(face_count=len(faces)):
+                pipeline, capture = self.pipeline([0, 1/30])
+                pipeline.detect.return_value = faces
+                with patch('src.core.face_pipeline.cv2.VideoCapture', return_value=capture):
+                    with self.assertRaisesRegex(ValueError, 'Exactly one continuous face'):
+                        pipeline.process_video('browser.webm')
+                pipeline.embed.assert_not_called()
+                capture.release.assert_called_once()
+
     def test_attendance_embedding_is_available_before_pulse_is_evaluated(self):
         from .core.rppg_liveness import PulseGate
         timestamps = [index / 30 for index in range(180)]
@@ -124,39 +185,41 @@ class BrowserVideoTests(unittest.TestCase):
             self.assertEqual(pulse.check_liveness()['status'], 'FAKE')
             gate.assert_called_once_with(fps=30.0)
 
-    def test_attendance_rejects_video_without_frames_before_embedding(self):
-        pipeline, capture = self.pipeline([])
-        with patch('src.core.face_pipeline.cv2.VideoCapture', return_value=capture):
-            with self.assertRaisesRegex(ValueError, 'at least one frame'):
-                pipeline.prepare_recognition('browser.webm')
-        pipeline.embed.assert_not_called()
-        capture.release.assert_called_once()
+    def test_empty_video_is_rejected_before_embedding(self):
+        for method in ('process_video', 'prepare_recognition'):
+            with self.subTest(method=method):
+                pipeline, capture = self.pipeline([])
+                with patch('src.core.face_pipeline.cv2.VideoCapture', return_value=capture):
+                    with self.assertRaisesRegex(ValueError, 'at least one frame'):
+                        getattr(pipeline, method)('browser.webm')
+                pipeline.embed.assert_not_called()
+                capture.release.assert_called_once()
 
     def test_webm_uses_frame_timestamps_instead_of_1000_fps_metadata(self):
         timestamps = [index / 30 for index in range(180)]
         pipeline, capture = self.pipeline(timestamps)
         with patch('src.core.face_pipeline.cv2.VideoCapture', return_value=capture):
-            quality, vector = pipeline.process_video('browser.webm')
+            pulse, vector = pipeline.prepare_recognition('browser.webm')
+        quality = pulse.check_liveness()
         self.assertEqual(quality['status'], 'FAKE')  # Flat colors still fail liveness.
-        self.assertIsNone(vector)
-        pipeline.embed.assert_not_called()
+        self.assertIs(vector, pipeline.embed.return_value)
         capture.release.assert_called_once()
 
     def test_gap_in_browser_video_resets_liveness(self):
         timestamps = [index / 30 for index in range(180)] + [8 + index / 30 for index in range(15)]
         pipeline, capture = self.pipeline(timestamps)
         with patch('src.core.face_pipeline.cv2.VideoCapture', return_value=capture):
-            quality, vector = pipeline.process_video('browser.webm')
+            pulse, _ = pipeline.prepare_recognition('browser.webm')
+        quality = pulse.check_liveness()
         self.assertEqual(quality['status'], 'COLLECTING')
-        self.assertIsNone(vector)
 
     def test_webm_timestamp_jitter_keeps_the_measured_average_cadence(self):
         timestamps = np.cumsum([0.0] + [.03, .03, .03, .043333333] * 45).tolist()
         pipeline, capture = self.pipeline(timestamps)
         with patch('src.core.face_pipeline.cv2.VideoCapture', return_value=capture):
-            quality, vector = pipeline.process_video('browser.webm')
+            pulse, _ = pipeline.prepare_recognition('browser.webm')
+        quality = pulse.check_liveness()
         self.assertEqual(quality['status'], 'FAKE')
-        self.assertIsNone(vector)
 
     def test_invalid_webm_timing_is_rejected(self):
         for timestamps, message in [([0, 0], 'increasing'), ([0, 11], '10 seconds'),
@@ -271,9 +334,14 @@ class DatabaseFlowTests(unittest.TestCase):
                 response = client.post('/sessions', json={'course_id': marker, 'session_date': '2026-11-21', 'start_time': '08:00', 'end_time': '09:00'})
                 self.assertEqual(response.status_code, 201, response.text)
                 session_id = response.json()['session_id']
-                analyze = stack.enter_context(patch('src.video_api.analyze', return_value=({'status': 'REAL', 'bpm': 72, 'snr_db': 8}, np.ones(512))))
+                registration_quality = {'status': 'NOT_CHECKED', 'bpm': None, 'snr_db': None}
+                analyze = stack.enter_context(patch('src.video_api.analyze', return_value=(registration_quality, np.ones(512))))
                 video = {'video': ('face.webm', b'fixture-video', 'video/webm')}
-                self.assertEqual(client.post(f'/students/{marker}/face', files=video).status_code, 201)
+                registered = client.post(f'/students/{marker}/face', files=video)
+                self.assertEqual(registered.status_code, 201, registered.text)
+                self.assertEqual(registered.json()['liveness'], registration_quality)
+                metrics = connection.execute('SELECT bpm,snr_db FROM vectors.face_embeddings WHERE student_id=%s', (marker,)).fetchone()
+                self.assertEqual(metrics, {'bpm': None, 'snr_db': None})
                 students = client.get('/students?limit=500').json()
                 # Use a direct lookup if a user's database already has >500 rows.
                 self.assertTrue(connection.execute('SELECT 1 FROM vectors.face_embeddings WHERE student_id=%s', (marker,)).fetchone())

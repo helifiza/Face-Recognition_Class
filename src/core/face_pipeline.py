@@ -70,13 +70,12 @@ class FacePipeline:
         return normalize(vector.reshape(-1))
 
     def process_video(self, path):
-        """Enrollment: only create a face embedding after the pulse gate passes."""
+        """Enrollment: validate the face video and embed, without rPPG/liveness."""
         with self.lock:
-            pulse, last = self._read_video(path)
-            result = pulse.check_liveness()
-            if result["status"] != "REAL" or last is None:
-                return result, None
-            return result, self.embed(*last)
+            _, last = self._read_video(path, collect_pulse=False)
+            if last is None:
+                raise ValueError("Video must contain at least one frame")
+            return {"status": "NOT_CHECKED", "bpm": None, "snr_db": None}, self.embed(*last)
 
     def prepare_recognition(self, path):
         """Attendance: extract the face first, without running the pulse gate."""
@@ -86,7 +85,7 @@ class FacePipeline:
                 raise ValueError("Video must contain at least one frame")
             return pulse, self.embed(*last)
 
-    def _read_video(self, path):
+    def _read_video(self, path, *, collect_pulse=True):
         # Called under the inference lock. Decode/detect once and retain only RGB
         # averages plus the final face frame, not the entire decoded video.
         capture = cv2.VideoCapture(str(path))
@@ -100,7 +99,7 @@ class FacePipeline:
             if browser_video:
                 fps = 30.0
             timestamps = []
-            pulse = VideoPulse(fps=fps, samples=[])
+            pulse = VideoPulse(fps=fps, samples=[]) if collect_pulse else None
             previous, last = None, None
             for index in range(301):
                 ok, frame = capture.read()
@@ -129,7 +128,8 @@ class FacePipeline:
                     union = (box[2:]-box[:2]).prod()+(previous[2:]-previous[:2]).prod()-intersection
                     if union <= 0 or intersection/union < 0.5:
                         raise ValueError("Face track changed; record a new clip")
-                pulse.samples.append((skin_rgb(frame, box), timestamp))
+                if pulse is not None:
+                    pulse.samples.append((skin_rgb(frame, box), timestamp))
                 previous, last = box, (frame, landmarks)
             if browser_video and len(timestamps) >= 2:
                 gaps = np.diff(timestamps)

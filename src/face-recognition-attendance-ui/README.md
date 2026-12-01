@@ -39,14 +39,15 @@ Không gắn event handler inline vào HTML; dữ liệu người dùng được
 - Sinh viên: `GET/POST /students`; `face_registered` lấy từ database.
 - Học phần: `GET/POST /courses`, `GET/POST /enrollments`.
 - Buổi học: `GET/POST /sessions`, `PATCH /sessions/{id}/status`.
-- Đăng ký mặt: `POST /students/{id}/face`, multipart field **video**.
-- Điểm danh: `POST /sessions/{id}/recognize`, sau đó tải `GET /sessions/{id}/attendance`.
+- Đăng ký mặt: `POST /students/{id}/face`, multipart field **video**; kiểm tra khuôn mặt và lưu mẫu ArcFace, không kiểm tra rPPG/liveness hay đo BPM/SNR.
+- Điểm danh: chỉ quay trực tiếp từ camera trên giao diện, không có chọn file; gửi clip đến `POST /sessions/{id}/recognize`, sau đó tải `GET /sessions/{id}/attendance`.
 - Báo cáo: đối chiếu danh sách học phần và bản ghi điểm danh; xuất dữ liệu đang lọc ra CSV.
 - Cài đặt: `GET /config`; ngưỡng nhận diện do backend quyết định.
 
 Camera cần localhost/HTTPS, quyền truy cập và chế độ 640×480 / 30 FPS. UI gửi video
-8 giây, không ghi âm; backend quyết định liveness/nhận diện và kiểm tra giới hạn 20 MB,
-300 frames. `COLLECTING`, `FAKE`, `UNKNOWN` không được UI coi là điểm danh thành công.
+8 giây, không ghi âm; backend kiểm tra giới hạn 20 MB, 300 frames. Riêng điểm danh,
+backend so khớp khuôn mặt rồi mới kiểm tra rPPG/liveness.
+`COLLECTING`, `FAKE`, `UNKNOWN` không được UI coi là điểm danh thành công.
 WebM/VP8 được ưu tiên; nếu trình duyệt không quay được, dùng video MP4/WebM phù hợp.
 
 Không có đăng nhập giả hoặc dữ liệu điểm danh lưu trong localStorage. Backend hiện chưa

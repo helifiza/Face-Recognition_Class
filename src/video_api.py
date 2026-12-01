@@ -1,4 +1,4 @@
-"""Video-based enrollment and attendance; liveness is computed on the server."""
+"""Video enrollment without liveness; attendance checks liveness after matching."""
 import logging
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -50,9 +50,8 @@ def register_face(student_id: str, video: UploadFile = File(...)):
                             (student_id,)).fetchone():
             raise HTTPException(404, "Active student not found")
     quality, vector = analyze(video)
-    if vector is None:
-        raise HTTPException(422, quality)
-    return {**add_embedding(student_id, vector, quality["bpm"], quality["snr_db"]), "liveness": quality}
+    # Enrollment stores no pulse measurements; only attendance evaluates rPPG.
+    return {**add_embedding(student_id, vector), "liveness": quality}
 
 
 @router.post("/sessions/{session_id}/recognize")

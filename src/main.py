@@ -185,6 +185,14 @@ def portal():
     return RedirectResponse("/ui/")
 
 
+class UIStaticFiles(StaticFiles):
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        # Revalidate HTML and modules together after deploying UI changes.
+        response.headers["Cache-Control"] = "no-cache, must-revalidate"
+        return response
+
+
 # Keep the UI under its own prefix so API routes and /docs remain unchanged.
-app.mount("/ui", StaticFiles(directory=Path(__file__).parent / "face-recognition-attendance-ui",
-                             html=True), name="ui")
+app.mount("/ui", UIStaticFiles(directory=Path(__file__).parent / "face-recognition-attendance-ui",
+                               html=True), name="ui")
