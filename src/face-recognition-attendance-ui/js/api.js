@@ -12,7 +12,9 @@ const messages = {
   'Database unavailable': 'Không kết nối được cơ sở dữ liệu.',
   'Session not found': 'Không tìm thấy buổi học.',
   'Session must be OPEN': 'Hãy mở buổi học trước khi điểm danh.',
-  'Session is no longer OPEN': 'Buổi học đã đóng trong lúc xử lý video.',
+  'Session is no longer OPEN': 'Buổi học đã đóng trong lúc xử lý.',
+  'Session has already ended': 'Buổi học đã quá giờ kết thúc nên tự động đóng và không thể mở điểm danh.',
+  'Session can only be opened on its scheduled date': 'Chỉ được mở và điểm danh đúng ngày học đã lên lịch.',
   'Student is not enrolled in this course': 'Sinh viên chưa được thêm vào học phần này.',
   'Active student not found': 'Không tìm thấy sinh viên đang hoạt động.',
   'Student not found': 'Không tìm thấy sinh viên. Hãy làm mới danh sách.',
@@ -35,6 +37,10 @@ export function errorMessage(detail) {
     if (detail.status === 'FAKE') return 'Tín hiệu mạch chưa đạt yêu cầu. Giữ yên, tăng ánh sáng và quay lại.';
     if (detail.status === 'COLLECTING') return 'Chưa đủ tín hiệu mạch. Hãy quay liên tục khoảng 8 giây.';
     return detail.message || JSON.stringify(detail);
+  }
+  if (typeof detail === 'string' && /^Session can only be opened within (\d+) minutes before start time$/.test(detail)) {
+    const mins = RegExp.$1;
+    return `Chưa đến giờ mở điểm danh (chỉ cho phép mở sớm tối đa ${mins} phút trước giờ bắt đầu).`;
   }
   return messages[detail] || detail || 'Yêu cầu không thành công.';
 }

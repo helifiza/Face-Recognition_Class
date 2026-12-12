@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { csvText, rosterRows, escapeHtml, localDate } from '../js/utils.js';
+import { csvText, rosterRows, escapeHtml, localDate, clockLabel } from '../js/utils.js';
 import { validateVideo } from '../js/camera.js';
 import { livenessResult } from '../js/ui.js';
 
@@ -12,9 +12,11 @@ test('unknown face explains skipped liveness without displaying unmeasured SNR',
 });
 
 test('a matched face with a failed pulse gate retains its metrics and failure status', () => {
-  const html = livenessResult({ status: 'FAKE', liveness: { status: 'FAKE', bpm: 72, snr_db: .1 } });
+  const html = livenessResult({ status: 'FAKE', liveness: { status: 'FAKE', bpm: 70, bpm_count: 2, snr_db: 8 } });
   assert.ok(html.includes('Tín hiệu chưa đạt'));
-  assert.ok(html.includes('72.0 BPM') && html.includes('0.1 dB'));
+  assert.ok(html.includes('Nhịp mạch trung bình') && html.includes('Số lần đo hợp lệ</dt><dd>2'));
+  assert.ok(html.includes('70.0 BPM'));
+  assert.ok(!html.includes('SNR') && !html.includes('dB'));
   assert.ok(!html.includes('Có mặt'));
 });
 
@@ -47,6 +49,8 @@ test('CSV preserves Vietnamese text and quoting and neutralizes formulas', () =>
 test('student strings are escaped before rendering and dates use local calendar', () => {
   assert.equal(escapeHtml('<img src=x onerror="alert(1)">'), '&lt;img src=x onerror=&quot;alert(1)&quot;&gt;');
   assert.equal(localDate(new Date(2026, 0, 2, 0, 0)), '2026-01-02');
+  assert.match(clockLabel(new Date(2026, 11, 7, 19, 14, 8)), /^19:14:08$/);
+  assert.equal(clockLabel('invalid-date'), '—');
 });
 
 test('video validation rejects images, empty and oversized files', () => {

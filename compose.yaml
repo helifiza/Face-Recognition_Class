@@ -1,7 +1,9 @@
 services:
   db:
     image: pgvector/pgvector:pg16
+    restart: unless-stopped
     environment:
+      TZ: Asia/Ho_Chi_Minh
       POSTGRES_DB: attendance
       POSTGRES_USER: attendance
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-attendance}
@@ -9,6 +11,10 @@ services:
       - "127.0.0.1:${POSTGRES_PORT:-15432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    networks:
+      attendance_net:
+        aliases:
+          - db
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U attendance -d attendance"]
       interval: 5s
@@ -16,16 +22,25 @@ services:
       retries: 10
   backend:
     build: .
+    restart: unless-stopped
     environment:
+      TZ: Asia/Ho_Chi_Minh
       DATABASE_URL: postgresql://attendance:${POSTGRES_PASSWORD:-attendance}@db:5432/attendance
       SIM_THRESHOLD: "0.75"
+      PYTHONDONTWRITEBYTECODE: "1"
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
+      - ./src:/app/src:ro
       - ./models:/app/models:ro
       - ./data:/app/data
+    networks:
+      - attendance_net
     depends_on:
       db:
         condition: service_healthy
+networks:
+  attendance_net:
+    driver: bridge
 volumes:
   postgres_data:

@@ -59,7 +59,7 @@ test('closed-session conflicts retain status and are never retried', async () =>
 });
 
 test('liveness validation preserves structured failure metrics', async () => {
-  const detail = { status: 'FAKE', snr_db: -2, bpm: 80 };
+  const detail = { status: 'FAKE', snr_db: -2, bpm: 68 };
   globalThis.fetch = async () => json({ detail }, 422);
   await assert.rejects(request('/test'), error => error.status === 422 && error.detail.snr_db === -2 && error.message.includes('Tín hiệu'));
   assert.match(errorMessage([{ loc: ['body', 'end_time'], msg: 'Invalid time' }]), /end_time: Invalid time/);

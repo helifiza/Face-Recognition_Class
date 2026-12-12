@@ -103,6 +103,39 @@ class PaperPOSTests(unittest.TestCase):
             self.assertEqual(len(gate.pos_samples), 1)
             self.assertEqual(gate.result['status'], 'COLLECTING')
 
+    def test_attendance_compares_mean_of_all_measurable_windows_once_per_clip(self):
+        from .core.face_pipeline import VideoPulse
+        frequencies = np.array([1., 80/60, 1.5, 1.9, 2.3, 2.7, 3.7])
+        for peaks, expected, count, status in [
+                ([60, 80], 70., 2, 'FAKE'),          # Last BPM alone would pass.
+                ([90, 60, 0], 75., 2, 'REAL'),       # Below threshold, then unmeasurable.
+                ([0, 0], None, 0, 'FAKE')]:
+            with self.subTest(peaks=peaks):
+                spectra = []
+                for peak in peaks:
+                    power = np.zeros_like(frequencies)
+                    if peak:
+                        power.fill(8.)  # Measurable BPM counts even with low SNR.
+                        power[np.argmin(abs(frequencies * 60 - peak))] = 10.
+                    spectra.append((frequencies, power))
+                frames = 120 + 15 * (len(peaks) - 1) + 7  # End mid-stride.
+                samples = [([120., 100. + np.sin(n / 3), 80.], n / 30) for n in range(frames)]
+                with patch('src.core.rppg_liveness.welch', side_effect=spectra), patch('builtins.print'):
+                    result = VideoPulse(30., samples).check_liveness()
+                self.assertEqual((result['bpm'], result['bpm_count'], result['status']), (expected, count, status))
+                if count:
+                    self.assertLess(result['snr_db'], 0)
+
+    def test_time_gap_restarts_windows_but_keeps_valid_estimates_from_both_segments(self):
+        from .core.face_pipeline import VideoPulse
+        frequencies = np.array([1., 1.5])
+        samples = [([120., 100. + np.sin(n / 3), 80.], start + n / 30)
+                   for start in (0, 5) for n in range(120)]
+        spectra = [(frequencies, np.array(power)) for power in ([0., 1.], [1., 0.])]
+        with patch('src.core.rppg_liveness.welch', side_effect=spectra), patch('builtins.print'):
+            result = VideoPulse(30., samples).check_liveness()
+        self.assertEqual((result['bpm'], result['bpm_count'], result['status']), (75., 2, 'REAL'))
+
 
 if __name__ == '__main__':
     unittest.main()

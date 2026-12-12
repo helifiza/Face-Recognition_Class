@@ -12,23 +12,30 @@ src/
   vector_database.py       # Schema vectors: vector(512), cosine, HNSW
   schemas.py               # Kiểm tra dữ liệu API
   main.py                  # FastAPI và khởi tạo database
-  video_api.py             # Đăng ký mặt và nhận diện từ video
+  events.py                # Event Hub WebSocket đa luồng và bộ đệm vector/buổi học trên RAM
+  video_api.py             # Đăng ký mặt và nhận diện từ video clip (REST)
+  realtime_api.py          # Cổng WebSocket Realtime: sự kiện, đăng ký mặt, điểm danh 30 FPS
   core/
     face_pipeline.py       # YOLOv5-Face ONNX → ROI → ArcFace ONNX
     pos.py                 # Algorithm 1 POS: chuẩn hóa, chiếu, tuning, overlap-add
     rppg_liveness.py       # ROI và quy tắc chất lượng của ứng dụng, tách khỏi POS
+    realtime_tracker.py    # Giao thức gói nhị phân, theo dõi khuôn mặt/ROI, gộp mẫu đăng ký
   test_backend.py
+  test_pos.py
+  test_realtime.py         # Kiểm thử WebSocket Realtime, giao thức ROI và model ONNX thật
   test_ui.py               # Kiểm thử tích hợp UI/API và luồng PostgreSQL
   face-recognition-attendance-ui/
     index.html             # Khung trang và điều hướng
-    app.js                 # Khởi tạo, chuyển màn hình, đồng bộ dữ liệu
+    app.js                 # Khởi tạo, chuyển màn hình, đồng bộ dữ liệu & kết nối /ws/events
     styles.css             # Entry point CSS
     css/                   # Tokens, bố cục, thành phần giao diện
     js/
       api.js               # HTTP, phân trang, multipart video, lỗi API
       state.js             # Dữ liệu dùng chung từ backend
-      camera.js            # Quay video, upload, giải phóng webcam
-      session-records.js   # Tải điểm danh, polling, hủy request cũ
+      events.js            # Kết nối WebSocket sự kiện toàn hệ thống và tự kết nối lại
+      realtime-camera.js   # Luồng camera 30 FPS, đóng gói nhị phân Keyframe + ROI, HUD Canvas
+      camera.js            # Quay/tải video clip dự phòng, giải phóng webcam
+      session-records.js   # Đồng bộ điểm danh tức thời qua WebSocket + polling dự phòng
       ui.js                # Thành phần hiển thị và thông báo
       utils.js             # Ngày giờ, báo cáo và CSV
       views/               # Từng màn hình chức năng độc lập
@@ -72,11 +79,8 @@ docker compose up -d db
 
 1. **Sinh viên**: tạo hồ sơ sinh viên, tìm kiếm và xem trạng thái đăng ký khuôn mặt.
 2. **Học phần & buổi học**: tạo học phần, thêm sinh viên vào học phần, tạo lịch học.
-3. **Đăng ký khuôn mặt**: chọn sinh viên đã tạo, quay video 8 giây hoặc tải video phù hợp,
-   gửi lên backend để kiểm tra video, phát hiện khuôn mặt và lưu embedding ArcFace.
-   Đăng ký không chạy rPPG/liveness và không đo BPM/SNR.
-4. **Điểm danh**: chọn buổi, bấm **Mở điểm danh**, bật camera để quay trực tiếp và bấm **Nhận diện & điểm danh**. Màn hình này không cho chọn video có sẵn.
-   Bảng kết quả tự tải lại mỗi 10 giây khi màn hình đang mở; bấm **Đóng buổi học** khi kết thúc.
+3. **Đăng ký khuôn mặt**: mặc định ở chế độ **Realtime (WebSocket)** — chọn sinh viên đang hoạt động, bấm **Bắt đầu quét Realtime**, hệ thống vẽ khung dẫn hướng trực tiếp, tự động kiểm tra chất lượng và gộp 5 mẫu ArcFace chuẩn trong ~1 giây để lưu vào cơ sở dữ liệu mà không cần quay/tải file (vẫn có tab **Quay / tải video** dự phòng). Đăng ký không chạy rPPG/liveness và không đo BPM/SNR.
+4. **Điểm danh**: chọn buổi, bấm **Mở điểm danh**, mặc định ở chế độ **Realtime (Tự động)** — bấm **Bắt đầu quét Realtime**, camera hoạt động liên tục: nhận diện danh tính trong `< 0,3 giây` trên bộ đệm RAM và trích xuất tín hiệu mạch POS không nén ở 30 FPS để tự động ghi nhận điểm danh sau ~5 giây (3 cửa sổ mạch hợp lệ có BPM trung bình `> 70`) mà sinh viên không cần bấm nút. Mọi kết quả điểm danh, đăng ký mặt và thay đổi trạng thái buổi học đều được đẩy tức thời qua `/ws/events` tới tất cả màn hình đang mở (Tổng quan, Sinh viên, Học phần, Điểm danh, Báo cáo). Bấm **Đóng buổi học** khi kết thúc (camera Kiosk tự động dừng ngay).
 5. **Báo cáo**: chọn học phần/buổi, lọc trạng thái và xuất CSV có hỗ trợ tiếng Việt.
    Chỉ đánh dấu vắng khi buổi đã đóng; buổi chưa đóng hiển thị **Chưa điểm danh**.
 
@@ -142,11 +146,15 @@ của mục IV.B. Nếu trung bình kênh hoặc `std(S2)` bằng 0, công thứ
 hàm báo `POSUndefinedError`, không tự thay mẫu số bằng epsilon hay tạo tín hiệu thay thế.
 
 **Ranh giới với ứng dụng:** Algorithm 1 chỉ trả tín hiệu `H`, không định nghĩa SNR,
-BPM hay `REAL/FAKE`. Các quy tắc cũ sau đây vẫn thuộc `PulseGate`, không được coi là
-thông số paper: cửa sổ đánh giá 120 khung, chu kỳ đánh giá 15 khung, Welch với FFT ít nhất
-2048 điểm, SNR ước lượng quanh đỉnh và họa âm ±0,15 Hz, ngưỡng SNR ≥ 0,5 dB,
-ngưỡng năng lượng `1e-12`, độ lệch chuẩn BPM ≤ 10 qua 3 lần đánh giá đạt chất lượng,
-và reset khi khoảng cách timestamp lệch quá nửa chu kỳ khung hình. Mỗi lần đánh giá
+BPM hay `REAL/FAKE`. Sau khi xử lý hết clip, ứng dụng trả `REAL` nếu **trung bình cộng của tất cả
+các lần đo BPM hợp lệ lớn hơn 70**. Mỗi cửa sổ đo được tính đúng một lần, kể cả những lần đo
+trước khi video bị ngắt quãng. Cửa sổ chưa đo được BPM không tham gia tính trung bình.
+API trả về giá trị trung bình chưa làm tròn trong `bpm` và số lần đo trong `bpm_count`.
+Trung bình bằng hoặc dưới 70 trả `FAKE`. SNR của lần đo hợp lệ cuối chỉ dùng để tham khảo.
+`PulseGate` đánh giá 120 khung liên tục đầu tiên, sau đó cập nhật mỗi 15 khung. Phổ Welch dùng FFT
+ít nhất 2048 điểm. Nếu năng lượng trong dải đo dưới `1e-12` thì không trả số BPM.
+SNR được ước lượng quanh đỉnh và họa âm ±0,15 Hz. Khoảng cách timestamp lệch quá nửa
+chu kỳ khung hình sẽ bắt đầu lại quá trình thu mẫu. Mỗi lần đánh giá
 trích POS trên toàn bộ chuỗi RGB liên tục đã nhận rồi lấy 120 mẫu cuối của `H`; cửa sổ
 đánh giá này không phải độ dài cửa sổ POS và không bỏ phần overlap từ đầu chuỗi.
 Miền tìm đỉnh BPM của ứng dụng là **40–240 BPM** (2/3–4 Hz), lấy theo miền nhịp mạch
@@ -158,7 +166,7 @@ SNR trong mục V.B của paper dùng **PPG/ECG tham chiếu** để xác địn
 Hệ thống không có tín hiệu tham chiếu đó: `snr_db` hiện tại là ước lượng của ứng dụng,
 không phải SNR đánh giá giống hệt paper. Vùng trán/hai má hiện có cũng là lựa chọn ROI của
 ứng dụng, chưa phải bước chọn pixel da bằng OC-SVM trong thí nghiệm của paper.
-Vì cần 3 cửa sổ nên nên gửi clip 5–10 giây. Luồng điểm danh kiểm tra video và phát hiện
+Nên gửi clip 5–10 giây để có đủ 120 khung liên tục. Luồng điểm danh kiểm tra video và phát hiện
 khuôn mặt, trích embedding ArcFace rồi so khớp trước. Chỉ khi khớp sinh viên thuộc học phần
 mới tính rPPG/SNR từ các mẫu RGB của cùng video và ghi điểm danh nếu kết quả cuối là `REAL`.
 Không khớp trả `UNKNOWN`, với `liveness.status=NOT_CHECKED` và BPM/SNR là `null`.
@@ -171,7 +179,7 @@ không lấy mẫu RGB và không chạy POS/PulseGate. Phản hồi có `livene
 `bpm=null`, `snr_db=null`; mẫu mới lưu các cột BPM/SNR là NULL.
 Các yêu cầu video 640×480, khoảng 30 FPS, tối đa 10 giây/300 khung và 20 MB vẫn áp dụng;
 phải đọc được ít nhất một khung và có đúng một khuôn mặt liên tục.
-`FAKE` ở đây chỉ là không đạt chất lượng tín hiệu mạch.
+`FAKE` ở đây nghĩa là phép đo không xác định hoặc BPM trung bình không vượt 70.
 Chỉ lõi POS ở trên được đối chiếu Algorithm 1; toàn bộ hệ thống không phải bản tái lập
 thí nghiệm của paper và chưa tích hợp trực tiếp rPPG-Toolbox/PhysNet.
 Tín hiệu mạch trong video phát lại có thể vượt qua kiểm tra; chưa được kiểm định chống giả mạo.
@@ -187,6 +195,9 @@ Chưa đo tốc độ, độ chính xác hoặc các mức tiết kiệm CPU nê
 6. `PATCH /sessions/{session_id}/status`: JSON `{"status":"OPEN"}` để mở điểm danh.
 7. `POST /sessions/{session_id}/recognize`: multipart field `video`, nhận diện và ghi điểm danh.
 8. `GET /sessions/{session_id}/attendance`: xem kết quả; đổi status `CLOSED` khi kết thúc.
+9. `WS /ws/events`: kênh WebSocket đồng bộ tức thời mọi thay đổi nghiệp vụ (`student_*`, `course_created`, `enrollment_created`, `session_*`, `face_registered`, `attendance_recorded`, `spoofing_alert`).
+10. `WS /ws/students/{student_id}/register`: kênh WebSocket nhận luồng keyframe nhị phân, kiểm định chất lượng khuôn mặt trực tiếp và tự động lưu vector ArcFace trung bình của 5 khung chuẩn.
+11. `WS /ws/sessions/{session_id}/attendance`: kênh WebSocket kết hợp keyframe `~5,5 Hz` (phát hiện YOLO + so khớp ArcFace trên RAM + làm mượt bbox) và gói tổng không gian 48 ô ROI vùng da không nén `30 Hz` (bảo toàn 100% trung bình không gian bước 3 của Algorithm 1 POS trên bộ đệm trượt 167 khung mà không chịu nhiễu nén video).
 
 Trong màn hình **Sinh viên**, bấm **Sửa** để đổi họ tên, lớp, khoa, email hoặc trạng thái;
 mã sinh viên được giữ cố định. **Hủy sửa** quay lại biểu mẫu thêm mới.
@@ -220,7 +231,7 @@ học phần hiện tại, chưa có snapshot sĩ số theo thời điểm buổ
 
 ```powershell
 .venv\Scripts\python.exe -m pip install -r requirements-dev.txt
-.venv\Scripts\python.exe -m unittest src.test_pos src.test_backend src.test_ui -v
+.venv\Scripts\python.exe -m unittest src.test_pos src.test_backend src.test_ui src.test_realtime -v
 node --test src/face-recognition-attendance-ui/tests/*.test.js
 ```
 

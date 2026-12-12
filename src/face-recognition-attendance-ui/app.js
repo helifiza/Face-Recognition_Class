@@ -1,10 +1,12 @@
 import { state, refreshData, subscribe } from './js/state.js';
+import { realtimeEvents } from './js/events.js';
 import { toast, applyTheme } from './js/ui.js';
+import { clockLabel } from './js/utils.js';
 import { dashboard } from './js/views/dashboard.js';
 import { students } from './js/views/students.js';
 import { courses } from './js/views/courses.js';
-import { registration } from './js/views/registration.js?v=camera-only-1';
-import { attendance } from './js/views/attendance.js?v=camera-only-1';
+import { registration } from './js/views/registration.js';
+import { attendance } from './js/views/attendance.js';
 import { reports } from './js/views/reports.js';
 import { settings } from './js/views/settings.js';
 
@@ -34,28 +36,38 @@ function navigate(name, options = {}) {
 
 function renderConnection() {
   const status = document.querySelector('#connection-status');
-  status.textContent = state.loading ? 'Đang đồng bộ…' : state.error ? 'Mất kết nối' : 'Đã kết nối';
+  status.textContent = state.loading ? 'Đang đồng bộ…'
+    : state.error ? 'Mất kết nối'
+      : state.realtimeConnected ? 'Trực tuyến · Realtime' : 'Đã kết nối';
   status.className = `status-badge ${state.error ? 'danger' : state.loading ? 'neutral' : 'success'}`;
   const banner = document.querySelector('#connection-error');
   banner.hidden = !state.error;
   banner.textContent = state.error
-    ? `${state.error} ${state.loaded ? 'Đang hiển thị dữ liệu của lần đồng bộ trước.' : 'Chưa tải được dữ liệu.'} Bấm “Làm mới” để thử lại.`
+    ? `${state.error} ${state.loaded ? 'Đang hiển thị dữ liệu gần nhất.' : 'Chưa tải được dữ liệu.'} Hệ thống đang tự động kết nối lại theo thời gian thực…`
     : '';
-  document.querySelector('#refresh-btn').disabled = state.loading;
-  document.querySelector('#last-sync').textContent = state.updatedAt
-    ? `Đồng bộ ${state.updatedAt.toLocaleTimeString('vi-VN')}` : 'Chưa đồng bộ';
+}
+
+function updateLiveClock() {
+  const now = new Date();
+  const tz = state.config?.timezone || 'Asia/Ho_Chi_Minh';
+  document.querySelector('#current-date').textContent = now.toLocaleDateString('vi-VN', {
+    timeZone: tz,
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+  const clockNode = document.querySelector('#live-clock');
+  clockNode.textContent = clockLabel(now, tz);
+  clockNode.setAttribute('datetime', now.toISOString());
 }
 
 applyTheme();
-document.querySelector('#current-date').textContent = new Date().toLocaleDateString('vi-VN', {
-  weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
-});
+updateLiveClock();
+const clockTimer = setInterval(updateLiveClock, 1000);
+
 document.querySelectorAll('[data-view]').forEach(button => {
   button.addEventListener('click', () => navigate(button.dataset.view));
-});
-document.querySelector('#refresh-btn').addEventListener('click', async () => {
-  if (page?.canLeave && !page.canLeave()) return toast('Vui lòng đợi xử lý hoàn tất.', true);
-  if (await refreshData()) await page?.reload?.();
 });
 document.querySelector('#theme-toggle').addEventListener('click', () => {
   applyTheme(!document.body.classList.contains('dark-mode'));
@@ -64,7 +76,29 @@ window.addEventListener('hashchange', () => {
   const next = location.hash.slice(1);
   if (next !== currentView) navigate(next);
 });
-window.addEventListener('pagehide', () => page?.destroy?.());
+
+realtimeEvents.subscribe(event => {
+  if (event?.type === 'attendance_recorded') {
+    const att = event.attendance || {};
+    const match = event.match || {};
+    const name = att.full_name || match.full_name || event.student_id || 'Sinh viên';
+    const sid = event.student_id || att.student_id || match.student_id || '';
+    const tz = state.config?.timezone || 'Asia/Ho_Chi_Minh';
+    const when = clockLabel(att.check_time || event.timestamp || new Date(), tz);
+    const idPart = sid && sid !== name ? ` (${sid})` : '';
+    const latePart = (event.status === 'LATE' || att.status === 'LATE') ? ' (Đi muộn)' : '';
+    toast(`✓ Đã điểm danh${latePart}: ${name}${idPart} · lúc ${when}`);
+  } else if (event?.type === 'session_status_changed' && event.auto_closed) {
+    toast(`Buổi học #${event.session_id} đã hết giờ theo lịch và tự động đóng điểm danh.`);
+  }
+});
+
+window.addEventListener('pagehide', () => {
+  clearInterval(clockTimer);
+  realtimeEvents.stop();
+  page?.destroy?.();
+});
 subscribe(() => { renderConnection(); page?.refresh?.(); });
 navigate(location.hash.slice(1));
 refreshData();
+realtimeEvents.start();

@@ -10,7 +10,7 @@ export function reports(root) {
     <section class="card"><div class="form-grid">
       <label>Học phần<select id="report-course"></select></label>
       <label>Buổi học<select id="report-session"></select></label>
-      <label>Lọc trạng thái<select id="report-status"><option value="">Tất cả</option value="PRESENT">Có mặt</option><option value="ABSENT">Vắng</option><option value="PENDING">Chưa điểm danh</option></select></label>
+      <label>Lọc trạng thái<select id="report-status"><option value="">Tất cả</option><option value="PRESENT">Có mặt (đúng giờ)</option><option value="LATE">Đi muộn</option><option value="ABSENT">Vắng</option><option value="PENDING">Chưa điểm danh</option></select></label>
     </div><p class="notice">Chỉ tính vắng khi buổi học đã đóng. Sĩ số đối chiếu theo danh sách học phần hiện tại; hệ thống chưa lưu lịch sử thay đổi sĩ số.</p></section>
     <div id="report-stats" class="kpi-grid"></div>
     <section class="card"><h2>Chi tiết buổi học</h2><p id="report-error" class="notice error" role="alert" hidden></p>

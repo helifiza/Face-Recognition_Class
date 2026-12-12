@@ -87,13 +87,17 @@ class AttendanceTests(unittest.TestCase):
         conn = connection.return_value.__enter__.return_value
         session = {'status': 'OPEN', 'course_id': 'c'}
         match = {'student_id': 's', 'similarity': 0.9}
-        for status in ('COLLECTING', 'FAKE'):
-            with self.subTest(status=status):
+        for quality in (
+            {'status': 'COLLECTING', 'bpm': None, 'snr_db': None},
+            {'status': 'FAKE', 'bpm': None, 'snr_db': None, 'reason': 'POS_UNDEFINED'},
+            {'status': 'FAKE', 'bpm': 70., 'snr_db': 8.},
+        ):
+            status = quality['status']
+            with self.subTest(quality=quality):
                 conn.reset_mock()
                 conn.execute.return_value.fetchone.side_effect = [session, session, {'exists': 1}]
                 events = []
                 search.side_effect = lambda *_: events.append('match') or [match]
-                quality = {'status': status, 'bpm': 72., 'snr_db': 0.1}
                 pulse = MagicMock()
                 pulse.check_liveness.side_effect = lambda: events.append('liveness') or quality
                 analyze.side_effect = lambda *args, **kwargs: events.append('embedding') or (pulse, np.ones(512))
@@ -108,7 +112,7 @@ class AttendanceTests(unittest.TestCase):
                 alerts = [call for call in conn.execute.call_args_list if 'INSERT INTO spoofing_alerts' in call.args[0]]
                 self.assertEqual(len(alerts), int(status == 'FAKE'))
                 if alerts:
-                    self.assertEqual(alerts[0].args[1], (1, 's', quality['snr_db']))
+                    self.assertEqual(alerts[0].args[1], (1, 's', quality.get('reason', 'BPM_AT_OR_BELOW_THRESHOLD'), quality['snr_db']))
                 output = '\n'.join(logs.output)
                 self.assertLess(output.index('event=MATCH'), output.index('event=CHECK_LIVENESS'))
                 self.assertLess(output.index('event=LIVENESS'), output.index('event=RESULT'))

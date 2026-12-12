@@ -12,7 +12,7 @@ export function dashboard(root, navigate) {
         <div class="quick-actions">
           <button type="button" data-goto="students"><strong>Thêm sinh viên</strong><span>Lưu thông tin hồ sơ sinh viên</span></button>
           <button type="button" data-goto="courses"><strong>Tổ chức buổi học</strong><span>Tạo học phần, thêm sinh viên và lên lịch</span></button>
-          <button type="button" data-goto="registration"><strong>Đăng ký khuôn mặt</strong><span>Quay video và kiểm tra tín hiệu liveness</span></button>
+          <button type="button" data-goto="registration"><strong>Đăng ký khuôn mặt</strong><span>Quét khuôn mặt Realtime qua WebSocket hoặc tải video</span></button>
         </div>
       </section>
     </div>

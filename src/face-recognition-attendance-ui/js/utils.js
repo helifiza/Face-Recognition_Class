@@ -14,6 +14,102 @@ export function timeLabel(value) {
   return value ? new Date(value).toLocaleString('vi-VN') : '—';
 }
 
+export function clockLabel(value = new Date(), timeZone = 'Asia/Ho_Chi_Minh') {
+  const date = value instanceof Date ? value : new Date(value ?? Date.now());
+  if (Number.isNaN(date.getTime())) return '—';
+  try {
+    return date.toLocaleTimeString('vi-VN', {
+      timeZone,
+      hour12: false,
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+  } catch {
+    return date.toLocaleTimeString('vi-VN', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  }
+}
+
+export function wallClockInZone(date = new Date(), timeZone = 'Asia/Ho_Chi_Minh') {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-GB', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(date).map(part => [part.type, part.value]),
+  );
+  return {
+    date: `${parts.year}-${parts.month}-${parts.day}`,
+    secondsOfDay: Number(parts.hour) * 3600 + Number(parts.minute) * 60 + Number(parts.second),
+    clock: `${parts.hour}:${parts.minute}:${parts.second}`,
+  };
+}
+
+function parseHmSeconds(text) {
+  const [h = '0', m = '0', s = '0'] = String(text || '00:00').split(':');
+  return Number(h) * 3600 + Number(m) * 60 + Number(s);
+}
+
+function formatHm(totalSeconds) {
+  const clamped = Math.max(0, Math.min(86399, Math.floor(totalSeconds)));
+  const hh = String(Math.floor(clamped / 3600)).padStart(2, '0');
+  const mm = String(Math.floor((clamped % 3600) / 60)).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+export function sessionScheduleState(session, config = null, now = new Date()) {
+  if (!session?.session_date || !session?.start_time || !session?.end_time) {
+    return { expired: false, canOpen: false, isLateWindow: false, hint: '' };
+  }
+  const tz = config?.timezone || 'Asia/Ho_Chi_Minh';
+  const earlyMin = Number(config?.early_open_minutes ?? 30);
+  const lateMin = Number(config?.late_after_minutes ?? 15);
+  const wall = wallClockInZone(now, tz);
+  const startSec = parseHmSeconds(session.start_time);
+  const endSec = parseHmSeconds(session.end_time);
+  const openFromSec = Math.max(0, startSec - earlyMin * 60);
+  const lateAfterSec = Math.min(endSec, startSec + lateMin * 60);
+
+  if (wall.date > session.session_date || (wall.date === session.session_date && wall.secondsOfDay >= endSec)) {
+    return {
+      expired: true,
+      canOpen: false,
+      isLateWindow: false,
+      hint: 'Đã quá giờ kết thúc theo lịch — buổi học tự động đóng',
+    };
+  }
+  if (wall.date < session.session_date) {
+    return {
+      expired: false,
+      canOpen: false,
+      isLateWindow: false,
+      hint: `Chưa đến ngày học (${dateLabel(session.session_date)})`,
+    };
+  }
+  if (wall.secondsOfDay < openFromSec) {
+    return {
+      expired: false,
+      canOpen: false,
+      isLateWindow: false,
+      hint: `Mở điểm danh từ ${formatHm(openFromSec)} hôm nay (trước giờ học ${earlyMin} phút)`,
+    };
+  }
+  const isLateWindow = wall.secondsOfDay > lateAfterSec;
+  return {
+    expired: false,
+    canOpen: true,
+    isLateWindow,
+    hint: isLateWindow
+      ? `Đang trong khung Đi muộn (sau ${formatHm(lateAfterSec)} đến ${session.end_time.slice(0, 5)})`
+      : `Đang trong khung Đúng giờ (sau ${formatHm(lateAfterSec)} tính Đi muộn · tự đóng lúc ${session.end_time.slice(0, 5)})`,
+  };
+}
+
 export function sessionLabel(session) {
   return `${session.course_name || session.course_id} · ${dateLabel(session.session_date)} · ${session.start_time.slice(0, 5)} · #${session.session_id}`;
 }

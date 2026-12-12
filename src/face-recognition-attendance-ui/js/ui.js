@@ -37,11 +37,16 @@ export const labels = {
   ALREADY_PRESENT: 'Đã điểm danh trước đó', LATE: 'Đi muộn', ABSENT: 'Vắng', PENDING: 'Chưa điểm danh',
   ACTIVE: 'Hoạt động', INACTIVE: 'Ngừng hoạt động', REAL: 'Đạt liveness', FAKE: 'Tín hiệu chưa đạt',
   COLLECTING: 'Chưa đủ tín hiệu', UNKNOWN: 'Không nhận ra sinh viên',
+  VERIFYING_LIVENESS: 'Đang đo tín hiệu mạch', CAPTURING: 'Đang thu mẫu mặt', REGISTERED: 'Đã lưu mẫu mặt',
+  UNENROLLED: 'Chưa thuộc học phần', TOO_FAR: 'Đứng quá xa', OFF_CENTER: 'Lệch khung hình',
+  BAD_LIGHTING: 'Ánh sáng chưa đạt', MULTIPLE_FACES: 'Nhiều khuôn mặt', MOVING: 'Đang di chuyển',
+  NO_FACE: 'Chờ khuôn mặt', SESSION_CLOSED: 'Buổi học chưa mở',
 };
 export function badge(status) {
-  const style = ['OPEN', 'PRESENT', 'REAL', 'ACTIVE', 'ALREADY_PRESENT'].includes(status) ? 'success'
-    : ['ABSENT', 'FAKE'].includes(status) ? 'danger'
-      : ['PENDING', 'LATE', 'COLLECTING', 'UNKNOWN'].includes(status) ? 'warning' : 'neutral';
+  const style = ['OPEN', 'PRESENT', 'REAL', 'ACTIVE', 'ALREADY_PRESENT', 'REGISTERED'].includes(status) ? 'success'
+    : ['ABSENT', 'FAKE', 'UNENROLLED', 'MULTIPLE_FACES'].includes(status) ? 'danger'
+      : ['PENDING', 'LATE', 'COLLECTING', 'UNKNOWN', 'VERIFYING_LIVENESS', 'CAPTURING',
+        'TOO_FAR', 'OFF_CENTER', 'BAD_LIGHTING', 'MOVING'].includes(status) ? 'warning' : 'neutral';
   return `<span class="status-badge ${style}">${escapeHtml(labels[status] || status)}</span>`;
 }
 
@@ -74,6 +79,6 @@ export function livenessResult(result) {
   }
   const number = value => value == null || !Number.isFinite(Number(value)) ? '—' : Number(value).toFixed(1);
   return `${title}
-    <dl class="metrics"><div><dt>Nhịp mạch ước lượng</dt><dd>${number(live.bpm)} BPM</dd></div>
-    <div><dt>SNR ước lượng</dt><dd>${number(live.snr_db)} dB</dd></div></dl>`;
+    <dl class="metrics"><div><dt>Nhịp mạch trung bình</dt><dd>${number(live.bpm)} BPM</dd></div>
+    ${Number.isInteger(live.bpm_count) ? `<div><dt>Số lần đo hợp lệ</dt><dd>${live.bpm_count}</dd></div>` : ''}</dl>`;
 }

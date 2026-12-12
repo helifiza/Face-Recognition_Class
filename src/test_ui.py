@@ -253,7 +253,7 @@ class DatabaseFlowTests(unittest.TestCase):
         client = TestClient(app)
         try:
             with ExitStack() as stack:
-                for module in ('src.main', 'src.vector_database'):
+                for module in ('src.main', 'src.vector_database', 'src.realtime_api'):
                     stack.enter_context(patch(f'{module}.get_conn', isolated_connection))
                 self.assertEqual(client.post('/students', json={
                     'student_id': marker, 'full_name': 'Original name', 'email': 'old@example.com',
@@ -305,7 +305,9 @@ class DatabaseFlowTests(unittest.TestCase):
             connection.close()
 
     def test_student_course_face_session_and_duplicate_attendance(self):
+        from datetime import datetime
         from .database import init_db
+        from .session_schedule import APP_TZ
         from .vector_database import init_vector_db
         init_db()
         init_vector_db()
@@ -323,8 +325,10 @@ class DatabaseFlowTests(unittest.TestCase):
         client = TestClient(app)
         try:
             with ExitStack() as stack:
-                for module in ('src.main', 'src.video_api', 'src.vector_database'):
+                for module in ('src.main', 'src.video_api', 'src.vector_database', 'src.realtime_api'):
                     stack.enter_context(patch(f'{module}.get_conn', isolated_connection))
+                stack.enter_context(patch('src.session_schedule.now_local',
+                                          return_value=datetime(2026, 11, 21, 8, 5, tzinfo=APP_TZ)))
                 response = client.post('/students', json={'student_id': marker, 'full_name': 'UI integration test'})
                 self.assertEqual(response.status_code, 201, response.text)
                 self.assertEqual(client.post('/students', json={'student_id': marker, 'full_name': 'Duplicate'}).status_code, 409)
@@ -364,7 +368,8 @@ class DatabaseFlowTests(unittest.TestCase):
                 pulse.check_liveness.assert_not_called()
                 search.return_value = [{'student_id': marker, 'full_name': 'UI integration test', 'similarity': .95}]
                 for status in ('COLLECTING', 'FAKE'):
-                    pulse.check_liveness.return_value = {'status': status, 'bpm': 72, 'snr_db': 0.1}
+                    pulse.check_liveness.return_value = {'status': status, 'bpm': 70 if status == 'FAKE' else None,
+                                                         'snr_db': 0.1 if status == 'FAKE' else None}
                     rejected = client.post(f'/sessions/{session_id}/recognize', files=video)
                     self.assertEqual(rejected.status_code, 200, rejected.text)
                     self.assertEqual(rejected.json()['status'], status)
@@ -373,7 +378,7 @@ class DatabaseFlowTests(unittest.TestCase):
                 alert = connection.execute('SELECT student_id,spoof_score FROM spoofing_alerts WHERE session_id=%s', (session_id,)).fetchone()
                 self.assertEqual(alert['student_id'], marker)
                 self.assertAlmostEqual(alert['spoof_score'], .1)
-                pulse.check_liveness.return_value = {'status': 'REAL', 'bpm': 72, 'snr_db': 8}
+                pulse.check_liveness.return_value = {'status': 'REAL', 'bpm': 72, 'snr_db': -2}
                 self.assertEqual(client.post(f'/sessions/{session_id}/recognize', files=video).json()['status'], 'PRESENT')
                 self.assertEqual(client.post(f'/sessions/{session_id}/recognize', files=video).json()['status'], 'ALREADY_PRESENT')
                 self.assertEqual(len(client.get(f'/sessions/{session_id}/attendance').json()), 1)

@@ -40,8 +40,18 @@ body.dark-mode .status-badge.neutral { color: #e2e8f0; background: #334155; }
 .notice { margin-top: 18px; margin-bottom: 14px; padding: 13px 16px; border-radius: 9px; background: var(--bg-input); border-left: 3px solid #3b82f6; font-size: .875rem; color: var(--muted); overflow-wrap: anywhere; }
 .notice.error { border-left-color: #dc2626; color: var(--text); }
 #connection-error { margin-top: 0; }
-.camera-box { width: 100%; aspect-ratio: 4 / 3; background: #0c1527; border-radius: 12px; overflow: hidden; }
+.camera-box { position: relative; width: 100%; aspect-ratio: 4 / 3; background: #0c1527; border-radius: 12px; overflow: hidden; }
 .camera-box video { display: block; width: 100%; height: 100%; object-fit: contain; }
+.camera-box.realtime-stage video { object-fit: cover; }
+.camera-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.camera-live-pill { position: absolute; top: 12px; left: 12px; display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; border-radius: 999px; background: rgb(15 23 42 / 82%); color: #f8fafc; font-size: .75rem; font-weight: 700; letter-spacing: .03em; pointer-events: none; }
+.live-dot { width: 8px; height: 8px; border-radius: 50%; background: #10b981; box-shadow: 0 0 0 3px rgb(16 185 129 / 28%); }
+.realtime-progress-wrap { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+.realtime-progress-bar { flex: 1; height: 8px; border-radius: 999px; background: var(--bg-input); border: 1px solid var(--border); overflow: hidden; }
+.realtime-progress-fill { height: 100%; background: linear-gradient(90deg, #06b6d4, #10b981); border-radius: 999px; transition: width .15s ease-out; }
+.mode-switch { display: inline-flex; gap: 4px; padding: 4px; border-radius: 10px; background: var(--bg-input); border: 1px solid var(--border); margin-bottom: 16px; }
+.mode-switch button { border: 0; background: transparent; color: var(--muted); padding: 7px 13px; border-radius: 7px; font-size: .84rem; font-weight: 600; min-height: 36px; }
+.mode-switch button.active { background: var(--bg-card); color: var(--text); box-shadow: var(--shadow); }
 .capture-status { min-height: 3.5em; margin: 12px 0; font-size: .875rem; overflow-wrap: anywhere; }
 .capture-actions { margin-bottom: 16px; }
 .file-label { margin-bottom: 12px; }
@@ -66,6 +76,10 @@ dd { margin: 0; font-weight: 600; text-align: right; overflow-wrap: anywhere; }
 .bar-fill { height: 100%; background: #3b82f6; border-radius: 4px; }
 .toast { position: fixed; bottom: 24px; right: 24px; max-width: min(520px, calc(100vw - 32px)); background: #15213a; color: #fff; border-left: 4px solid #34d399; padding: 14px 20px; border-radius: 10px; box-shadow: 0 12px 35px rgb(0 0 0 / 20%); z-index: 100; font-size: .9375rem; overflow-wrap: anywhere; }
 .toast.error { border-left-color: #fb7185; }
+.topbar-time { display: flex; flex-direction: column; gap: 3px; }
+.live-clock-row { display: inline-flex; align-items: center; gap: 8px; margin: 0; color: var(--muted); font-size: .875rem; font-weight: 600; }
+.live-clock { font-variant-numeric: tabular-nums; letter-spacing: .02em; color: var(--text); }
+.live-clock-dot { width: 8px; height: 8px; border-radius: 50%; background: #10b981; box-shadow: 0 0 0 3px rgb(16 185 129 / 22%); }
 @media (max-width: 700px) {
   .card { padding: 18px; }
   .kpi-card { padding: 16px; }

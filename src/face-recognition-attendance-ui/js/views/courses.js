@@ -1,10 +1,23 @@
 import { api } from '../api.js';
 import { state, refreshData } from '../state.js';
 import { header, badge, busy, toast, emptyRow, fillSelect } from '../ui.js';
-import { escapeHtml as esc, formValues, localDate, dateLabel } from '../utils.js';
+import { escapeHtml as esc, formValues, dateLabel, wallClockInZone } from '../utils.js';
+
+function defaultSessionTimes(tz = 'Asia/Ho_Chi_Minh') {
+  const wall = wallClockInZone(new Date(), tz);
+  const hour = Math.floor(wall.secondsOfDay / 3600);
+  const startH = Math.min(22, hour);
+  const endH = Math.min(23, startH + 2);
+  return {
+    date: wall.date,
+    start: `${String(startH).padStart(2, '0')}:00`,
+    end: endH > startH ? `${String(endH).padStart(2, '0')}:00` : '23:59',
+  };
+}
 
 export function courses(root, navigate) {
   let saves = 0;
+  const defaults = defaultSessionTimes(state.config?.timezone || 'Asia/Ho_Chi_Minh');
   root.innerHTML = header('Học phần & buổi học', 'Tạo học phần, thêm sinh viên và chuẩn bị buổi điểm danh.') + `
     <div class="two-columns">
       <section class="card"><h2>Tạo học phần</h2><form id="course-form"><fieldset class="form-stack">
@@ -22,9 +35,9 @@ export function courses(root, navigate) {
     </div>
     <section class="card"><h2>Tạo buổi học</h2><form id="session-form"><fieldset class="form-grid">
       <label>Học phần<select name="course_id" id="session-course" required></select></label>
-      <label>Ngày học<input name="session_date" type="date" value="${localDate()}" required></label>
-      <label>Bắt đầu<input name="start_time" type="time" required></label>
-      <label>Kết thúc<input name="end_time" type="time" required></label>
+      <label>Ngày học<input name="session_date" type="date" value="${defaults.date}" required></label>
+      <label>Bắt đầu<input name="start_time" type="time" value="${defaults.start}" required></label>
+      <label>Kết thúc<input name="end_time" type="time" value="${defaults.end}" required></label>
       <label>Phòng học<input name="room" maxlength="100"></label>
       <div class="form-action"><button class="btn-primary" type="submit">Tạo buổi học</button></div>
     </fieldset></form></section>

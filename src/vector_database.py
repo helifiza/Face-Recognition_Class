@@ -23,6 +23,8 @@ USING hnsw (embedding vector_cosine_ops);
 
 
 def normalize(vector):
+    if hasattr(vector, "to_numpy"):
+        vector = vector.to_numpy()
     value = np.asarray(vector, dtype=np.float32)
     if value.shape != (EMBEDDING_DIM,) or not np.isfinite(value).all():
         raise ValueError("Embedding must contain 512 finite values")

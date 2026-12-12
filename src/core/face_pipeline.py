@@ -1,6 +1,7 @@
 """CPU inference using decoded YOLOv5-Face ONNX and ArcFace ONNX models."""
 from dataclasses import dataclass
 from functools import lru_cache
+import os
 from pathlib import Path
 from threading import Lock
 import cv2
@@ -19,10 +20,9 @@ class VideoPulse:
 
     def check_liveness(self):
         gate = PulseGate(fps=self.fps)
-        result = dict(gate.result)
         for rgb, timestamp in self.samples:
-            result = gate.update(rgb, timestamp)
-        return result
+            gate.update(rgb, timestamp)
+        return gate.finish()
 
 
 class FacePipeline:
@@ -30,8 +30,13 @@ class FacePipeline:
         for path in (YOLO_FACE_ONNX, ARCFACE_ONNX):
             if not path.is_file():
                 raise RuntimeError(f"Missing model: {path.name}; see README.md")
-        self.detector = ort.InferenceSession(str(YOLO_FACE_ONNX), providers=["CPUExecutionProvider"])
-        self.recognizer = ort.InferenceSession(str(ARCFACE_ONNX), providers=["CPUExecutionProvider"])
+        options = ort.SessionOptions()
+        # Cap intra-op threads to physical-core sweet spot to avoid SMT contention in realtime streams.
+        options.intra_op_num_threads = min(4, max(1, (os.cpu_count() or 4) // 2 or 1))
+        self.detector = ort.InferenceSession(str(YOLO_FACE_ONNX), sess_options=options,
+                                             providers=["CPUExecutionProvider"])
+        self.recognizer = ort.InferenceSession(str(ARCFACE_ONNX), sess_options=options,
+                                               providers=["CPUExecutionProvider"])
         self.lock = Lock()
 
     def detect(self, frame):
