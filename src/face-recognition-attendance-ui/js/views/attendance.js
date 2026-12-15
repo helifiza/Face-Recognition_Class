@@ -1,6 +1,5 @@
 import { api } from '../api.js';
 import { state, refreshData } from '../state.js';
-import { VideoInput } from '../camera.js';
 import { RealtimeCameraController } from '../realtime-camera.js';
 import { SessionRecords } from '../session-records.js';
 import { header, badge, fillSelect, toast, emptyRow, attendanceTable, livenessResult } from '../ui.js';
@@ -8,7 +7,6 @@ import { escapeHtml as esc, sessionLabel, timeLabel, clockLabel, sessionSchedule
 
 export function attendance(root, navigate, options = {}) {
   let saving = false;
-  let mode = 'realtime';
   let targetSession = options.sessionId;
   let activeSessionValue = '';
   let lastAlreadyNotifiedStudent = '';
@@ -29,18 +27,8 @@ export function attendance(root, navigate, options = {}) {
     </section>
     <div class="two-columns">
       <section class="card">
-        <div class="card-header">
-          <h2>Camera điểm danh</h2>
-          <div class="mode-switch" role="tablist" aria-label="Chế độ điểm danh">
-            <button type="button" class="active" data-mode="realtime" role="tab" aria-selected="true">Realtime (Tự động)</button>
-            <button type="button" data-mode="clip" role="tab" aria-selected="false">Quay clip 8 giây</button>
-          </div>
-        </div>
-        <div id="attendance-realtime-pane"><div id="attendance-live-camera"></div></div>
-        <div id="attendance-clip-pane" hidden>
-          <div id="attendance-camera"></div>
-          <button type="button" id="recognize-btn" class="btn-primary full-width" disabled>Nhận diện &amp; điểm danh</button>
-        </div>
+        <h2>Camera điểm danh</h2>
+        <div id="attendance-live-camera"></div>
       </section>
       <section class="card" aria-live="polite">
         <h2>Kết quả nhận diện trực tiếp</h2>
@@ -65,15 +53,10 @@ export function attendance(root, navigate, options = {}) {
     </section>`;
 
   const select = root.querySelector('#attendance-session');
-  const submit = root.querySelector('#recognize-btn');
   const result = root.querySelector('#recognition-result');
-  const realtimePane = root.querySelector('#attendance-realtime-pane');
-  const clipPane = root.querySelector('#attendance-clip-pane');
   const currentSession = () => state.sessions.find(row => String(row.session_id) === select.value);
 
   const explanations = {
-    PRESENT: 'Đã ghi nhận điểm danh đúng giờ. Nhịp mạch POS trung bình vượt ngưỡng 70 BPM.',
-    LATE: 'Đã ghi nhận điểm danh (Đi muộn sau mốc giờ quy định). Nhịp mạch POS trung bình vượt ngưỡng 70 BPM.',
     ALREADY_PRESENT: 'Xác thực người thật thành công — sinh viên đã điểm danh trước đó trong buổi này (không ghi trùng).',
     UNKNOWN: 'Không tìm thấy mẫu khuôn mặt phù hợp. Kiểm tra việc đăng ký khuôn mặt.',
     COLLECTING: 'Đã khớp khuôn mặt nhưng chưa đủ tín hiệu mạch nên chưa ghi điểm danh.',
@@ -177,42 +160,15 @@ export function attendance(root, navigate, options = {}) {
     onEvent: renderRealtimeCard,
   });
 
-  const clipCamera = new VideoInput(root.querySelector('#attendance-camera'), () => updateControls(), state.config?.record_seconds || 8, { allowUpload: false });
   const feed = new SessionRecords(renderRecords, true);
-
-  function setMode(nextMode) {
-    if (saving || mode === nextMode) return;
-    mode = nextMode;
-    root.querySelectorAll('[data-mode]').forEach(btn => {
-      const active = btn.dataset.mode === mode;
-      btn.classList.toggle('active', active);
-      btn.setAttribute('aria-selected', String(active));
-    });
-    if (mode === 'realtime') {
-      clipCamera.clear();
-      clipPane.hidden = true;
-      realtimePane.hidden = false;
-    } else {
-      liveCamera.stop();
-      realtimePane.hidden = true;
-      clipPane.hidden = false;
-    }
-    updateControls();
-  }
-
-  root.querySelectorAll('[data-mode]').forEach(btn => {
-    btn.onclick = () => setMode(btn.dataset.mode);
-  });
 
   function updateControls() {
     const session = currentSession();
     const sched = session ? sessionScheduleState(session, state.config) : null;
     const openBtn = root.querySelector('#open-session');
     const closeBtn = root.querySelector('#close-session');
-    const canAttendNow = Boolean(session?.status === 'OPEN' && sched?.canOpen);
 
     select.disabled = saving;
-    submit.disabled = saving || !clipCamera.file || clipCamera.recording || !canAttendNow;
 
     openBtn.hidden = !session || session.status === 'OPEN' || Boolean(sched?.expired);
     openBtn.textContent = session?.status === 'CLOSED' ? 'Mở lại điểm danh' : 'Mở điểm danh';
@@ -226,18 +182,16 @@ export function attendance(root, navigate, options = {}) {
       ? `${session.course_id} · Phòng ${session.room || 'chưa xác định'} · ${session.enrolled_count} sinh viên · ${session.start_time.slice(0, 5)}–${session.end_time.slice(0, 5)}${sched?.hint ? ` · ${sched.hint}` : ''}`
       : 'Chưa có buổi học. Tạo buổi học hôm nay trong mục Học phần & buổi học.';
 
-    if (mode === 'realtime') {
-      if (!session) {
-        liveCamera.setDisabled(true, 'Chưa có buổi học nào được chọn.');
-      } else if (sched?.expired) {
-        liveCamera.setDisabled(true, 'Buổi học đã quá giờ kết thúc theo lịch và đã khóa điểm danh.');
-      } else if (!sched?.canOpen) {
-        liveCamera.setDisabled(true, `${sched?.hint || 'Ngoài khung giờ học'}. Hệ thống chỉ mở điểm danh đúng ngày và khung giờ buổi học.`);
-      } else if (session.status !== 'OPEN') {
-        liveCamera.setDisabled(true, 'Buổi học đang trong khung giờ hợp lệ. Bấm “Mở điểm danh” để bật quét Realtime.');
-      } else {
-        liveCamera.setDisabled(false, !liveCamera.running ? 'Buổi học đang mở. Bấm “Bắt đầu quét Realtime” để điểm danh tự động.' : '');
-      }
+    if (!session) {
+      liveCamera.setDisabled(true, 'Chưa có buổi học nào được chọn.');
+    } else if (sched?.expired) {
+      liveCamera.setDisabled(true, 'Buổi học đã quá giờ kết thúc theo lịch và đã khóa điểm danh.');
+    } else if (!sched?.canOpen) {
+      liveCamera.setDisabled(true, `${sched?.hint || 'Ngoài khung giờ học'}. Hệ thống chỉ mở điểm danh đúng ngày và khung giờ buổi học.`);
+    } else if (session.status !== 'OPEN') {
+      liveCamera.setDisabled(true, 'Buổi học đang trong khung giờ hợp lệ. Bấm “Mở điểm danh” để bật quét Realtime.');
+    } else {
+      liveCamera.setDisabled(false, !liveCamera.running ? 'Buổi học đang mở. Bấm “Bắt đầu quét Realtime” để điểm danh tự động.' : '');
     }
   }
 
@@ -257,7 +211,6 @@ export function attendance(root, navigate, options = {}) {
   async function changeStatus(status) {
     if (saving || !select.value) return;
     saving = true;
-    clipCamera.setBusy(true);
     if (status !== 'OPEN') liveCamera.stop('Buổi học đã đóng điểm danh.');
     updateControls();
     try {
@@ -270,7 +223,6 @@ export function attendance(root, navigate, options = {}) {
       toast(error.message, true);
     } finally {
       saving = false;
-      clipCamera.setBusy(false);
       updateControls();
     }
   }
@@ -283,7 +235,6 @@ export function attendance(root, navigate, options = {}) {
     const nextVal = select.value;
     const changed = activeSessionValue && activeSessionValue !== nextVal;
     activeSessionValue = nextVal;
-    clipCamera.clear();
     if (changed && liveCamera.running) {
       if (currentSession()?.status === 'OPEN') liveCamera.reconnectEndpoint();
       else liveCamera.stop();
@@ -291,44 +242,6 @@ export function attendance(root, navigate, options = {}) {
     result.innerHTML = '<p class="muted">Sẵn sàng nhận diện cho buổi học đã chọn.</p>';
     updateControls();
     feed.select(select.value);
-  };
-
-  submit.onclick = async () => {
-    if (saving || !clipCamera.file || currentSession()?.status !== 'OPEN') return;
-    const id = select.value;
-    const file = clipCamera.file;
-    saving = true;
-    clipCamera.setBusy(true);
-    updateControls();
-    submit.textContent = 'Đang phân tích video…';
-    result.textContent = 'Đang so khớp khuôn mặt, sau đó kiểm tra tín hiệu mạch nếu khớp…';
-    try {
-      const response = await api.recognize(id, file);
-      const explain = response.status === 'FAKE'
-        ? (response.liveness?.bpm == null
-            ? 'Chưa đo được nhịp mạch. Hãy giữ yên, đảm bảo khuôn mặt đủ sáng rồi quay lại.'
-            : 'Chưa ghi điểm danh vì nhịp mạch trung bình nhỏ hơn hoặc bằng 70 BPM.')
-        : (explanations[response.status] || response.status);
-      result.innerHTML = livenessResult(response)
-        + (response.match ? `<h3>${esc(response.match.full_name)}</h3><p>${esc(response.match.student_id)} · Độ tương đồng ${Number(response.match.similarity).toFixed(3)}</p>` : '')
-        + (response.attendance?.check_time ? `<dl class="metrics"><div><dt>Thời gian xác nhận</dt><dd>${esc(timeLabel(response.attendance.check_time))}</dd></div></dl>` : '')
-        + `<p>${esc(explain)}</p>`;
-      if ((response.status === 'PRESENT' || response.status === 'LATE') && !state.realtimeConnected) {
-        const lateTag = response.status === 'LATE' ? ' (Đi muộn)' : '';
-        toast(`✓ Đã điểm danh${lateTag}: ${response.match?.full_name || response.match?.student_id} · lúc ${clockLabel(response.attendance?.check_time || new Date())}`);
-      }
-      clipCamera.clear();
-      await feed.reload();
-      await refreshData({ silent: true });
-    } catch (error) {
-      result.innerHTML = `<p class="error-text">${esc(error.message)}</p>`;
-      if (error.status === 409) await refreshData({ silent: true });
-    } finally {
-      saving = false;
-      clipCamera.setBusy(false);
-      submit.textContent = 'Nhận diện & điểm danh';
-      updateControls();
-    }
   };
 
   function refresh() {
@@ -360,7 +273,6 @@ export function attendance(root, navigate, options = {}) {
     destroy() {
       clearInterval(scheduleTimer);
       liveCamera.destroy();
-      clipCamera.destroy();
       feed.destroy();
     },
   };

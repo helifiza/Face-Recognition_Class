@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { csvText, rosterRows, escapeHtml, localDate, clockLabel } from '../js/utils.js';
-import { validateVideo } from '../js/camera.js';
 import { livenessResult } from '../js/ui.js';
 
 test('unknown face explains skipped liveness without displaying unmeasured SNR', () => {
@@ -51,11 +50,4 @@ test('student strings are escaped before rendering and dates use local calendar'
   assert.equal(localDate(new Date(2026, 0, 2, 0, 0)), '2026-01-02');
   assert.match(clockLabel(new Date(2026, 11, 7, 19, 14, 8)), /^19:14:08$/);
   assert.equal(clockLabel('invalid-date'), '—');
-});
-
-test('video validation rejects images, empty and oversized files', () => {
-  assert.throws(() => validateVideo(new File(['image'], 'face.jpg', { type: 'image/jpeg' })), /Ảnh tĩnh/);
-  assert.throws(() => validateVideo(new File([], 'face.mp4')), /nội dung/);
-  assert.throws(() => validateVideo({ name: 'face.mp4', size: 20 * 1024 * 1024 + 1 }), /20 MB/);
-  assert.doesNotThrow(() => validateVideo(new File(['x'], 'capture.webm', { type: 'video/webm' })));
 });

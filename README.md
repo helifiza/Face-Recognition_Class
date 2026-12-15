@@ -34,7 +34,6 @@ src/
       state.js             # Dữ liệu dùng chung từ backend
       events.js            # Kết nối WebSocket sự kiện toàn hệ thống và tự kết nối lại
       realtime-camera.js   # Luồng camera 30 FPS, đóng gói nhị phân Keyframe + ROI, HUD Canvas
-      camera.js            # Quay/tải video clip dự phòng, giải phóng webcam
       session-records.js   # Đồng bộ điểm danh tức thời qua WebSocket + polling dự phòng
       ui.js                # Thành phần hiển thị và thông báo
       utils.js             # Ngày giờ, báo cáo và CSV
@@ -54,7 +53,7 @@ Mở Docker Desktop, đợi Engine hoạt động, rồi chạy tại thư mục
 ```powershell
 docker compose up --build -d
 ```
-
+Sau khi khởi tạo backend thì truy cập vào http://localhost:8000/
 Những lần khởi động sau dùng `docker compose up -d`; chỉ thêm `--build` khi sửa mã nguồn,
 giao diện, requirements hoặc Dockerfile. Dừng hệ thống bằng `docker compose stop`.
 
@@ -79,8 +78,8 @@ docker compose up -d db
 
 1. **Sinh viên**: tạo hồ sơ sinh viên, tìm kiếm và xem trạng thái đăng ký khuôn mặt.
 2. **Học phần & buổi học**: tạo học phần, thêm sinh viên vào học phần, tạo lịch học.
-3. **Đăng ký khuôn mặt**: mặc định ở chế độ **Realtime (WebSocket)** — chọn sinh viên đang hoạt động, bấm **Bắt đầu quét Realtime**, hệ thống vẽ khung dẫn hướng trực tiếp, tự động kiểm tra chất lượng và gộp 5 mẫu ArcFace chuẩn trong ~1 giây để lưu vào cơ sở dữ liệu mà không cần quay/tải file (vẫn có tab **Quay / tải video** dự phòng). Đăng ký không chạy rPPG/liveness và không đo BPM/SNR.
-4. **Điểm danh**: chọn buổi, bấm **Mở điểm danh**, mặc định ở chế độ **Realtime (Tự động)** — bấm **Bắt đầu quét Realtime**, camera hoạt động liên tục: nhận diện danh tính trong `< 0,3 giây` trên bộ đệm RAM và trích xuất tín hiệu mạch POS không nén ở 30 FPS để tự động ghi nhận điểm danh sau ~5 giây (3 cửa sổ mạch hợp lệ có BPM trung bình `> 70`) mà sinh viên không cần bấm nút. Mọi kết quả điểm danh, đăng ký mặt và thay đổi trạng thái buổi học đều được đẩy tức thời qua `/ws/events` tới tất cả màn hình đang mở (Tổng quan, Sinh viên, Học phần, Điểm danh, Báo cáo). Bấm **Đóng buổi học** khi kết thúc (camera Kiosk tự động dừng ngay).
+3. **Đăng ký khuôn mặt**: chọn sinh viên đang hoạt động, bấm **Bắt đầu quét Realtime**, hệ thống vẽ khung dẫn hướng trực tiếp, tự động kiểm tra chất lượng và gộp 5 mẫu ArcFace chuẩn trong ~1 giây để lưu vào cơ sở dữ liệu. Đăng ký không chạy rPPG/liveness và không đo BPM/SNR.
+4. **Điểm danh**: chọn buổi, bấm **Mở điểm danh** rồi bấm **Bắt đầu quét Realtime**, camera hoạt động liên tục: nhận diện danh tính trong `< 0,3 giây` trên bộ đệm RAM và trích xuất tín hiệu mạch POS không nén ở 30 FPS để tự động ghi nhận điểm danh sau ~5 giây (3 cửa sổ mạch hợp lệ có BPM trung bình `> 70`) mà sinh viên không cần bấm nút. Mọi kết quả điểm danh, đăng ký mặt và thay đổi trạng thái buổi học đều được đẩy tức thời qua `/ws/events` tới tất cả màn hình đang mở (Tổng quan, Sinh viên, Học phần, Điểm danh, Báo cáo). Bấm **Đóng buổi học** khi kết thúc (camera Kiosk tự động dừng ngay).
 5. **Báo cáo**: chọn học phần/buổi, lọc trạng thái và xuất CSV có hỗ trợ tiếng Việt.
    Chỉ đánh dấu vắng khi buổi đã đóng; buổi chưa đóng hiển thị **Chưa điểm danh**.
 
@@ -110,24 +109,19 @@ ArcFace dùng model recognition của buffalo_l, đầu vào RGB 112×112 đã c
 5 landmarks, chuẩn hóa `(pixel - 127.5)/127.5`, đầu ra 512 chiều chuẩn hóa L2.
 Model được nạp khi gọi API video lần đầu; các API quản lý lớp chạy được khi chưa có model.
 
-Upload MP4/WebM (hoặc MOV nếu OpenCV hỗ trợ codec), kích thước 640×480, tốc độ cố định 30 FPS,
-tối đa 300 frames và 20 MB. UI ưu tiên WebM/VP8 cho video quay bằng MediaRecorder,
-có thể dùng MP4 nếu trình duyệt hỗ trợ. Với WebM, backend kiểm tra nhịp khoảng 30 FPS bằng
+Các API REST nhận video MP4/WebM (hoặc MOV nếu OpenCV hỗ trợ codec), kích thước 640×480, tốc độ cố định 30 FPS,
+tối đa 300 frames và 20 MB.
+Với WebM, backend kiểm tra nhịp khoảng 30 FPS bằng
 trung bình khoảng cách timestamp (loại khoảng gián đoạn dài khi ước lượng FPS), giới hạn
 thời lượng 10 giây và đưa timestamp thực vào PulseGate
 để reset khi mất khung hình; không dùng giá trị FPS=1000 mà OpenCV có thể báo từ timebase WebM.
-Backend vẫn kiểm tra định dạng, kích thước và nhịp khung hình thực tế;
-nếu thiết bị/trình duyệt tạo clip không đạt, UI hiển thị lỗi để quay lại hoặc tải clip phù hợp.
 Một video chỉ chứa một khuôn mặt liên tục. Backend từ chối mất mặt, nhiều mặt hoặc
 bbox thay đổi mạnh. Theo dõi bằng IoU là cơ chế đơn giản, chưa bảo đảm danh tính liên tục.
-Webcam mở trên trình duyệt; server chỉ xử lý clip gửi lên. UI tắt camera sau khi quay
-và khi chuyển màn hình; không ghi âm.
+Giao diện dùng camera trực tiếp qua WebSocket, không ghi âm và tắt camera khi chuyển màn hình.
 
 Phần trích tín hiệu trong `src/core/pos.py` triển khai **Algorithm 1, trang 7** của
 Wang et al., *Algorithmic Principles of Remote-PPG*,
 [DOI 10.1109/TBME.2016.2609282](https://doi.org/10.1109/TBME.2016.2609282).
-Đã đối chiếu trực tiếp bản PDF người dùng cung cấp, không lấy các bước hậu xử lý của toolbox
-làm thuật toán gốc. Ánh xạ từng bước như sau:
 
 | Bước trong Algorithm 1 | Triển khai |
 | --- | --- |
@@ -242,8 +236,3 @@ $env:ATTENDANCE_TEST_DB = '1'
 .venv\Scripts\python.exe -m unittest src.test_ui.DatabaseFlowTests -v
 Remove-Item Env:ATTENDANCE_TEST_DB
 ```
-
-Test database dùng transaction rollback để không lưu sinh viên/học phần/điểm danh thử.
-Phần phân tích video và kết quả nhận diện được giả lập trong bài kiểm thử này; cần dùng
-video khuôn mặt thật để đánh giá pipeline/model và chất lượng rPPG.
-

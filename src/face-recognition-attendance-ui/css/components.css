@@ -12,7 +12,6 @@
 .btn-danger { color: #b91c1c; border-color: #fca5a5; }
 body.dark-mode .btn-danger { color: #fca5a5; border-color: #b45359; }
 .table-actions { display: flex; flex-wrap: wrap; gap: 6px; min-width: 170px; }
-.full-width { width: 100%; margin-top: 20px; }
 .kpi-card { padding: 22px; border-radius: 14px; border: 1px solid var(--border); box-shadow: var(--shadow); background: var(--bg-card); border-top: 3px solid #3b82f6; }
 .kpi-card span { display: block; color: var(--muted); font-size: .875rem; }
 .kpi-card strong { display: block; font-size: 2rem; letter-spacing: -.04em; margin-top: 8px; line-height: 1.2; }
@@ -49,13 +48,8 @@ body.dark-mode .status-badge.neutral { color: #e2e8f0; background: #334155; }
 .realtime-progress-wrap { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
 .realtime-progress-bar { flex: 1; height: 8px; border-radius: 999px; background: var(--bg-input); border: 1px solid var(--border); overflow: hidden; }
 .realtime-progress-fill { height: 100%; background: linear-gradient(90deg, #06b6d4, #10b981); border-radius: 999px; transition: width .15s ease-out; }
-.mode-switch { display: inline-flex; gap: 4px; padding: 4px; border-radius: 10px; background: var(--bg-input); border: 1px solid var(--border); margin-bottom: 16px; }
-.mode-switch button { border: 0; background: transparent; color: var(--muted); padding: 7px 13px; border-radius: 7px; font-size: .84rem; font-weight: 600; min-height: 36px; }
-.mode-switch button.active { background: var(--bg-card); color: var(--text); box-shadow: var(--shadow); }
 .capture-status { min-height: 3.5em; margin: 12px 0; font-size: .875rem; overflow-wrap: anywhere; }
 .capture-actions { margin-bottom: 16px; }
-.file-label { margin-bottom: 12px; }
-.file-label input { font-size: .875rem; padding: 8px; }
 .profile-summary { margin: 18px 0; min-height: 100px; }
 .profile-summary strong { color: var(--text); }
 .result-card p { margin-top: 14px; overflow-wrap: anywhere; }

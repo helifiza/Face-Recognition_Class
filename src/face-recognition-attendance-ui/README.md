@@ -22,7 +22,7 @@ Chạy toàn bộ bằng Docker: `docker compose up --build -d`.
 | `css/components.css` | Card, bảng, camera, thông báo, biểu đồ |
 | `js/api.js` | Fetch JSON/multipart, phân trang, timeout, lỗi FastAPI |
 | `js/state.js` | Dữ liệu chung, trạng thái kết nối, đồng bộ |
-| `js/camera.js` | Chọn video, quay 8 giây, dọn stream/timer/object URL |
+| `js/realtime-camera.js` | Quét trực tiếp qua WebSocket, hiển thị hướng dẫn và giải phóng camera |
 | `js/session-records.js` | Tải điểm danh, polling và loại bỏ phản hồi buổi cũ |
 | `js/ui.js` | Thông báo, nhãn trạng thái, bảng, kết quả liveness |
 | `js/utils.js` | Escape HTML, ngày giờ, đối chiếu sĩ số, xuất CSV |
@@ -39,16 +39,14 @@ Không gắn event handler inline vào HTML; dữ liệu người dùng được
 - Sinh viên: `GET/POST /students`; `face_registered` lấy từ database.
 - Học phần: `GET/POST /courses`, `GET/POST /enrollments`.
 - Buổi học: `GET/POST /sessions`, `PATCH /sessions/{id}/status`.
-- Đăng ký mặt: `POST /students/{id}/face`, multipart field **video**; kiểm tra khuôn mặt và lưu mẫu ArcFace, không kiểm tra rPPG/liveness hay đo BPM/SNR.
-- Điểm danh: chỉ quay trực tiếp từ camera trên giao diện, không có chọn file; gửi clip đến `POST /sessions/{id}/recognize`, sau đó tải `GET /sessions/{id}/attendance`.
+- Đăng ký mặt qua `/ws/students/{id}/register`. Hệ thống gộp 5 mẫu ArcFace và bỏ qua kiểm tra rPPG khi đăng ký.
+- Điểm danh qua `/ws/sessions/{id}/attendance`. Giao diện đồng bộ kết quả qua `/ws/events` và tải danh sách từ `GET /sessions/{id}/attendance`.
 - Báo cáo: đối chiếu danh sách học phần và bản ghi điểm danh; xuất dữ liệu đang lọc ra CSV.
-- Cài đặt: `GET /config`; ngưỡng nhận diện do backend quyết định.
+- Mục **Cài đặt** đang tạm khóa. Đường dẫn `#settings` chuyển về **Tổng quan**. Giao diện vẫn dùng `GET /config` để lấy cấu hình công khai.
 
-Camera cần localhost/HTTPS, quyền truy cập và chế độ 640×480 / 30 FPS. UI gửi video
-8 giây, không ghi âm; backend kiểm tra giới hạn 20 MB, 300 frames. Riêng điểm danh,
-backend so khớp khuôn mặt rồi mới kiểm tra rPPG/liveness.
+Camera cần localhost/HTTPS, quyền truy cập và chế độ 640×480 / 30 FPS. UI gửi dữ liệu
+trực tiếp qua WebSocket và không ghi âm. Khi điểm danh, backend so khớp khuôn mặt rồi mới kiểm tra rPPG/liveness.
 `COLLECTING`, `FAKE`, `UNKNOWN` không được UI coi là điểm danh thành công.
-WebM/VP8 được ưu tiên; nếu trình duyệt không quay được, dùng video MP4/WebM phù hợp.
 
 Không có đăng nhập giả hoặc dữ liệu điểm danh lưu trong localStorage. Backend hiện chưa
 có xác thực, vì vậy cổng mở trực tiếp. Theme sáng/tối là tùy chọn duy nhất lưu trong trình duyệt.
@@ -67,8 +65,7 @@ node --test src/face-recognition-attendance-ui/tests/*.test.js
 Hoặc `npm test` tại thư mục UI (Node 22+). Test Python cần `requirements-dev.txt`.
 Xem README gốc để chạy bài kiểm thử PostgreSQL có rollback dữ liệu thử.
 
-Kiểm tra tương tác nút đăng ký trên trình duyệt tại
-`http://localhost:8000/ui/tests/browser/registration.html` sau khi cập nhật backend/image.
-Các bài kiểm tra dùng DOM thật, sinh viên mẫu, sự kiện camera giả lập và API giả lập;
-không mở webcam thật hoặc gửi video vào database. Bao gồm chọn sinh viên trước/sau video,
-đổi sinh viên, thử lại sau lỗi API và sự kiện kết thúc của bản ghi camera cũ.
+Kiểm tra đăng ký và điểm danh trên trình duyệt tại
+`http://localhost:8000/ui/tests/browser/registration.html`.
+Các bài kiểm tra dùng DOM thật với camera, WebSocket và API giả lập để kiểm tra
+chế độ quét trực tiếp, đổi sinh viên, hiển thị kết quả và mở/đóng buổi học.

@@ -8,9 +8,8 @@ import { courses } from './js/views/courses.js';
 import { registration } from './js/views/registration.js';
 import { attendance } from './js/views/attendance.js';
 import { reports } from './js/views/reports.js';
-import { settings } from './js/views/settings.js';
 
-const views = { dashboard, students, courses, registration, attendance, reports, settings };
+const views = { dashboard, students, courses, registration, attendance, reports };
 const outlet = document.querySelector('#view-outlet');
 let page;
 let currentView;

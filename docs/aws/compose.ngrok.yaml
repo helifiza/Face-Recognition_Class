@@ -1,0 +1,18 @@
+# Opt in with -f compose.yaml -f docs/aws/compose.ngrok.yaml on the EC2 host.
+services:
+  ngrok:
+    image: ngrok/ngrok:alpine
+    restart: unless-stopped
+    depends_on:
+      - backend
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN:?Set NGROK_AUTHTOKEN in .env}
+    command:
+      - http
+      - http://backend:8000
+      - --traffic-policy-file=/etc/attendance-policy.yml
+      - --log=stdout
+    volumes:
+      - ./ngrok-policy.yml:/etc/attendance-policy.yml:ro
+    networks:
+      - attendance_net
