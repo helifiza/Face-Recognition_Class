@@ -7,7 +7,7 @@ Chạy từ thư mục gốc dự án:
 ```
 
 Database PostgreSQL/pgvector phải đang chạy (`docker compose up -d db`).
-Mở **http://localhost:8000/ui/**. Không mở `index.html` trực tiếp vì UI dùng ES modules
+Mở **https://attendancesai.smilehust.id.vn/**. Không mở `index.html` trực tiếp vì UI dùng ES modules
 và gọi API cùng origin. Không cần cài npm packages hoặc build frontend.
 Chạy toàn bộ bằng Docker: `docker compose up --build -d`.
 
@@ -64,8 +64,3 @@ node --test src/face-recognition-attendance-ui/tests/*.test.js
 
 Hoặc `npm test` tại thư mục UI (Node 22+). Test Python cần `requirements-dev.txt`.
 Xem README gốc để chạy bài kiểm thử PostgreSQL có rollback dữ liệu thử.
-
-Kiểm tra đăng ký và điểm danh trên trình duyệt tại
-`http://localhost:8000/ui/tests/browser/registration.html`.
-Các bài kiểm tra dùng DOM thật với camera, WebSocket và API giả lập để kiểm tra
-chế độ quét trực tiếp, đổi sinh viên, hiển thị kết quả và mở/đóng buổi học.

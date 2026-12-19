@@ -3,8 +3,6 @@
 Ứng dụng điểm danh lớp học gồm UI AttendanceAI, backend FastAPI chạy CPU và PostgreSQL/pgvector.
 UI được phục vụ cùng backend tại `/ui/`, gọi API cùng origin và không cần bước build frontend.
 
-**Google Cloud** — [Hướng dẫn lần đầu triển khai với HTTPS và đăng nhập Google cho giáo viên](docs/google-cloud.md).
-
 ## Cấu trúc
 
 ```text
@@ -77,6 +75,7 @@ docker compose up -d db
 ```
 
 ## Sử dụng giao diện
+Truy cập: **https://attendancesai.smilehust.id.vn/**
 
 1. **Sinh viên**: tạo hồ sơ sinh viên, tìm kiếm và xem trạng thái đăng ký khuôn mặt.
 2. **Học phần & buổi học**: tạo học phần, thêm sinh viên vào học phần, tạo lịch học.

@@ -34,7 +34,9 @@ RUN python -c "from src.core.face_pipeline import FacePipeline; FacePipeline()"
               if p.suffix in {".py", ".html", ".css", ".js"}
               and "tests" not in p.parts and not p.name.startswith("test_")]
     with tarfile.open(output, "w:gz", compresslevel=1) as archive:
-        add_text(archive, "deploy.sh", Path(__file__).with_name("deploy.sh").read_text(encoding="utf-8"))
+        # A distinct entry point prevents the instructions from running an older
+        # archive whose deploy.sh could provision a second, paid SQL instance.
+        add_text(archive, "cloud-run.sh", Path(__file__).with_name("deploy.sh").read_text(encoding="utf-8"))
         add_text(archive, "app/Dockerfile", dockerfile)
         for path in [Path("requirements.txt"), *source, *map(Path, MODELS)]:
             archive.add(ROOT / path, arcname=f"app/{path.as_posix()}", recursive=False)

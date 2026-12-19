@@ -2,7 +2,7 @@
 # Run in Google Cloud Shell from the extracted package.
 set -euo pipefail
 cd "$(dirname "$0")"
-trap 'echo "Lỗi ở dòng $LINENO. Xem thông báo phía trên. Cloud SQL có thể đang tính phí." >&2' ERR
+trap 'echo "Lỗi ở dòng $LINENO. Xem thông báo phía trên." >&2' ERR
 
 project=$(gcloud config get-value project)
 if [[ -z "$project" || "$project" == "(unset)" || ! -f app/Dockerfile ]]; then
@@ -16,8 +16,30 @@ runtime="attendance-app@$project.iam.gserviceaccount.com"
 builder="attendance-build@$project.iam.gserviceaccount.com"
 export CLOUDSDK_CORE_PROJECT="$project"
 
-echo "Dự án $project | Singapore | Cloud Run và Cloud SQL PostgreSQL 16 (db-g1-small, SSD 10 GB)"
-echo "Có tính phí kể cả khi không mở web. Chỉ dùng dự án riêng cho ứng dụng này."
+# Check the existing instance before modifying IAM or provisioning anything.
+# A failed lookup can mean missing permissions or a pending operation.
+echo "Kiểm tra Cloud SQL $instance trong dự án $project..."
+if ! info=$(gcloud sql instances describe "$instance" --project="$project" --quiet \
+    --format='value(connectionName,databaseVersion,state,settings.activationPolicy,settings.ipConfiguration.ipv4Enabled)'); then
+    echo "Không đọc được $instance. Kiểm tra dự án, Cloud SQL Admin API và quyền truy cập." >&2
+    exit 1
+fi
+read -r connection engine state policy ipv4 <<< "$info"
+if [[ "$connection" != "$project:$region:$instance" || "$engine" != POSTGRES_* ]]; then
+    echo "Cần PostgreSQL $instance ở $region. Kết quả hiện tại: $connection $engine." >&2
+    exit 1
+fi
+if [[ "$state" != RUNNABLE || "$policy" != ALWAYS ]]; then
+    echo "Cloud SQL chưa sẵn sàng ($state $policy). Kiểm tra Overview và thử lại khi máy đã chạy." >&2
+    exit 1
+fi
+if [[ "${ipv4,,}" != true ]]; then
+    echo "Cấu hình này cần Cloud SQL có IP công khai để kết nối qua Cloud SQL Auth Proxy." >&2
+    exit 1
+fi
+
+echo "Cloud Run attendance | $region | Cloud SQL hiện có: $connection ($engine)"
+echo "Hãy kiểm tra hạn dùng thử trong Overview. Cloud Run, build và lưu trữ có thể tính phí."
 read -r -p "Nhập đúng Project ID để tiếp tục, hoặc Enter để hủy: " confirm
 if [[ "$confirm" != "$project" ]]; then
     echo "Đã hủy."
@@ -42,18 +64,7 @@ grant_role() {
 grant_role "$builder" roles/run.builder
 grant_role "$runtime" roles/cloudsql.client
 
-echo "2/4  Khởi tạo Cloud SQL, bước này có thể mất vài phút"
-if ! gcloud sql instances describe "$instance" >/dev/null 2>&1; then
-    gcloud sql instances create "$instance" --region="$region" --edition=ENTERPRISE \
-        --database-version=POSTGRES_16 --tier=db-g1-small --availability-type=zonal \
-        --storage-size=10GB --storage-type=SSD --backup-start-time=19:00 \
-        --assign-ip --ssl-mode=ENCRYPTED_ONLY --quiet
-fi
-connection=$(gcloud sql instances describe "$instance" --format='value(connectionName)')
-if [[ "$connection" != "$project:$region:$instance" ]]; then
-    echo "Hãy kiểm tra lại dự án và khu vực của Cloud SQL." >&2
-    exit 1
-fi
+echo "2/4  Chuẩn bị database attendance trong $instance"
 if ! gcloud sql databases describe attendance --instance="$instance" >/dev/null 2>&1; then
     gcloud sql databases create attendance --instance="$instance"
 fi
